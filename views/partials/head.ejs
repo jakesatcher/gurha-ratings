@@ -21,6 +21,7 @@
     <nav class="nav" aria-label="Main">
       <a href="/players" class="<%= path.startsWith('/players') ? 'active' : '' %>">Players</a>
       <a href="/reports/teams" class="<%= path.startsWith('/reports') ? 'active' : '' %>">Teams</a>
+      <a href="/how-it-works" class="<%= path === '/how-it-works' ? 'active' : '' %>">How it works</a>
       <% if (currentUser.role === 'admin') { %>
         <a href="/admin" class="<%= path.startsWith('/admin') ? 'active' : '' %>">Admin</a>
       <% } %>
@@ -33,6 +34,7 @@
     <% } else { %>
     <nav class="nav" aria-label="Main">
       <a href="/" class="<%= path === '/' || path.startsWith('/player/') ? 'active' : '' %>">Player ratings</a>
+      <a href="/how-it-works" class="<%= path === '/how-it-works' ? 'active' : '' %>">How it works</a>
       <a href="/login" class="<%= path === '/login' ? 'active' : '' %>">Sign in</a>
     </nav>
     <% } %>

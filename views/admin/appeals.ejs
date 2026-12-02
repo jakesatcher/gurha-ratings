@@ -1,12 +1,13 @@
 <%- include('../partials/head') %>
-<h1>Rating contests</h1>
+<h1>Rating appeals</h1>
 <%- include('_nav') %>
-<p class="muted">Requests from the public page to review a player's rating. Reply to the person by email (the alert email's Reply-To is their address).</p>
+<p class="muted">Appeals from the public player pages, some with a request for the committee to reevaluate the player at their next game. Reply to the person by email (the alert email's Reply-To is their address).</p>
 <p class="actions">
-  <a class="btn btn-small <%= show === 'open' ? 'btn-primary' : '' %>" href="/admin/contests">Open (<%= openCount %>)</a>
-  <a class="btn btn-small <%= show === 'all' ? 'btn-primary' : '' %>" href="/admin/contests?show=all">All</a>
+  <a class="btn btn-small <%= show === 'open' ? 'btn-primary' : '' %>" href="/admin/appeals">Open (<%= counts.open %>)</a>
+  <a class="btn btn-small <%= show === 'reevaluations' ? 'btn-primary' : '' %>" href="/admin/appeals?show=reevaluations">Reevaluations (<%= counts.reevaluations %>)</a>
+  <a class="btn btn-small <%= show === 'all' ? 'btn-primary' : '' %>" href="/admin/appeals?show=all">All</a>
 </p>
-<% if (!contests.length) { %><div class="card"><p class="muted"><%= show === 'open' ? 'No open contests.' : 'No contests yet.' %></p></div><% } %>
+<% if (!contests.length) { %><div class="card"><p class="muted"><%= show === 'all' ? 'No appeals yet.' : show === 'reevaluations' ? 'No open reevaluation requests.' : 'No open appeals.' %></p></div><% } %>
 <% contests.forEach(function (c) { %>
   <section class="card contest">
     <div class="page-head">
@@ -15,17 +16,20 @@
     </div>
     <p class="small muted"><%= fmtDate(c.created_at) %><%= c.season_name ? ` · ${c.season_name}` : '' %> · from <strong><%= c.name %></strong> &lt;<a href="mailto:<%= c.email %>"><%= c.email %></a>&gt;<%= c.relationship ? ` · ${c.relationship}` : '' %></p>
     <% if (c.requested_level) { %><p>Thinks the rating should be <%- include('../partials/level', { level: c.requested_level }) %></p><% } %>
+    <% if (c.reevaluation) { %><p class="reeval"><strong>Reevaluation requested</strong> · next game <strong><%= c.next_game_at ? formatDateTime(c.next_game_at) : 'not given' %></strong><% if (c.next_game_at && new Date(c.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>
     <blockquote class="contest-message"><%= c.message %></blockquote>
     <% if (c.status === 'resolved') { %>
       <p class="small">Resolved<%= c.resolved_by_name ? ` by ${c.resolved_by_name}` : '' %> on <%= fmtDate(c.resolved_at) %><%= c.admin_note ? ':' : '.' %></p>
       <% if (c.admin_note) { %><p class="pre small"><%= c.admin_note %></p><% } %>
-      <form method="post" action="/admin/contests/<%= c.id %>" class="inline">
+      <form method="post" action="/admin/appeals/<%= c.id %>" class="inline">
+        <input type="hidden" name="return_show" value="<%= show %>">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="action" value="reopen">
         <button class="btn btn-small" type="submit">Reopen</button>
       </form>
     <% } else { %>
-      <form method="post" action="/admin/contests/<%= c.id %>" class="inline-form">
+      <form method="post" action="/admin/appeals/<%= c.id %>" class="inline-form">
+        <input type="hidden" name="return_show" value="<%= show %>">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="action" value="resolve">
         <input name="admin_note" maxlength="2000" placeholder="What was decided (optional, admins only)" aria-label="Resolution note">

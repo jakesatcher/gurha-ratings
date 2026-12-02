@@ -118,23 +118,25 @@ function accessRejected({ name }) {
   };
 }
 
-// ---------- Rating contests ----------
+// ---------- Rating appeals ----------
 
-function ratingContest({ playerName, teams, name, email, relationship, currentLevel, requestedLevel, message, reviewUrl, openCount }) {
+function ratingContest({ playerName, teams, name, email, relationship, currentLevel, requestedLevel, reevaluation, message, reviewUrl, openCount }) {
   const levels = `Current rating: ${currentLevel || 'not rated yet'}. Thinks it should be: ${requestedLevel}.`;
+  const reeval = reevaluation ? `Reevaluation requested at their next game: ${reevaluation}.` : '';
   return {
     kind: 'rating_contest',
-    subject: `Rating contest: ${playerName}`,
-    text: `${name} (${email})${relationship ? `, ${relationship},` : ''} is contesting ${playerName}'s rating${teams ? ` (${teams})` : ''}.\n${levels}\n\n"${message}"\n\n${openCount} open contest(s). Review: ${reviewUrl}\nReply to this email to answer ${name}.`,
+    subject: `Rating appeal${reevaluation ? ' + reevaluation request' : ''}: ${playerName}`,
+    text: `${name} (${email})${relationship ? `, ${relationship},` : ''} is appealing ${playerName}'s rating${teams ? ` (${teams})` : ''}.\n${levels}${reeval ? `\n${reeval}` : ''}\n\n"${message}"\n\n${openCount} open appeal(s). Review: ${reviewUrl}\nReply to this email to answer ${name}.`,
     html: layout({
-      preheader: `${name} is contesting ${playerName}'s rating.`,
-      heading: 'Rating contested',
+      preheader: `${name} is appealing ${playerName}'s rating.`,
+      heading: reevaluation ? 'Rating appeal & reevaluation request' : 'Rating appeal',
       body:
-        p(`<strong>${esc(name)}</strong> (${esc(email)})${relationship ? `, ${esc(relationship)},` : ''} is contesting <strong>${esc(playerName)}</strong>'s rating${teams ? ` (${esc(teams)})` : ''}.`) +
+        p(`<strong>${esc(name)}</strong> (${esc(email)})${relationship ? `, ${esc(relationship)},` : ''} is appealing <strong>${esc(playerName)}</strong>'s rating${teams ? ` (${esc(teams)})` : ''}.`) +
         p(`Current rating: <strong>${esc(currentLevel || 'not rated yet')}</strong> · Thinks it should be: <strong>${esc(requestedLevel)}</strong>`) +
+        (reevaluation ? p(`<strong>Reevaluation requested</strong> at their next game: <strong>${esc(reevaluation)}</strong>`) : '') +
         `<blockquote style="margin:0 0 14px;padding:10px 14px;background:#f1f5f9;border-left:4px solid ${NAVY};border-radius:6px;white-space:pre-wrap">${esc(message)}</blockquote>` +
-        p(`${openCount} open contest${openCount === 1 ? '' : 's'}. Reply to this email to answer ${esc(name)}.`) +
-        button(reviewUrl, 'Review contests'),
+        p(`${openCount} open appeal${openCount === 1 ? '' : 's'}. Reply to this email to answer ${esc(name)}.`) +
+        button(reviewUrl, 'Review appeals'),
       footer: `You get these because you're a GURHA Ratings admin. Turn them off on <a href="${config.appUrl}/account" style="color:#64748b">your account page</a>.`,
     }),
   };

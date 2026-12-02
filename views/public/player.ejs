@@ -9,6 +9,7 @@
     <dt>Rating</dt>
     <dd><%- include('_rating', { r: player.rating }) %></dd>
   </dl>
-  <a class="btn btn-primary" href="/player/<%= player.id %>/contest">Contest rating</a>
+  <p class="small muted">Ratings come from a small committee and reflect the games they watched. <a href="/how-it-works">How it works</a></p>
+  <a class="btn btn-primary" href="/player/<%= player.id %>/appeal">Appeal rating</a>
 </section>
 <%- include('../partials/foot') %>

@@ -394,27 +394,31 @@ router.post('/players/:id/delete', async (req, res) => {
   res.redirect('/admin/players');
 });
 
-// ---------- Rating contests from the public ----------
+// ---------- Rating appeals (and reevaluation requests) from the public ----------
 
-router.get('/contests', async (req, res) => {
-  const show = req.query.show === 'all' ? 'all' : 'open';
+router.get('/contests', (req, res) => res.redirect(301, '/admin/appeals'));
+
+router.get('/appeals', async (req, res) => {
+  const show = ['all', 'reevaluations'].includes(req.query.show) ? req.query.show : 'open';
   const contests = await db.many(
     `SELECT c.*, p.first_name, p.last_name, s.name AS season_name, u.name AS resolved_by_name
        FROM rating_contests c
        JOIN players p ON p.id = c.player_id
        LEFT JOIN seasons s ON s.id = c.season_id
        LEFT JOIN users u ON u.id = c.resolved_by
-      ${show === 'open' ? "WHERE c.status = 'open'" : ''}
-      ORDER BY (c.status = 'open') DESC, c.created_at DESC
+      ${show === 'open' ? "WHERE c.status = 'open'" : show === 'reevaluations' ? "WHERE c.status = 'open' AND c.reevaluation" : ''}
+      ORDER BY (c.status = 'open') DESC, ${show === 'reevaluations' ? 'c.next_game_at ASC NULLS LAST,' : ''} c.created_at DESC
       LIMIT 200`
   );
-  const { n: openCount } = await db.one(`SELECT count(*)::int AS n FROM rating_contests WHERE status = 'open'`);
-  res.render('admin/contests', { title: 'Rating contests', contests, show, openCount });
+  const counts = await db.one(
+    `SELECT count(*) FILTER (WHERE status = 'open')::int AS open, count(*) FILTER (WHERE status = 'open' AND reevaluation)::int AS reevaluations FROM rating_contests`
+  );
+  res.render('admin/appeals', { title: 'Rating appeals', contests, show, counts, formatDateTime: require('../lib/when').formatDateTime });
 });
 
-router.post('/contests/:id', async (req, res) => {
+router.post(['/appeals/:id', '/contests/:id'], async (req, res) => {
   const contest = await db.one('SELECT * FROM rating_contests WHERE id = $1', [id(req)]);
-  if (!contest) return res.redirect('/admin/contests');
+  if (!contest) return res.redirect('/admin/appeals');
   const resolve = req.body.action !== 'reopen';
   const note = String(req.body.admin_note || '').trim().slice(0, 2000) || null;
   if (resolve) {
@@ -422,9 +426,9 @@ router.post('/contests/:id', async (req, res) => {
   } else {
     await db.query(`UPDATE rating_contests SET status = 'open', resolved_by = NULL, resolved_at = NULL WHERE id = $1`, [contest.id]);
   }
-  await audit(req.user.id, resolve ? 'rating_contest_resolved' : 'rating_contest_reopened', 'player', contest.player_id, { contest_id: contest.id, note });
-  req.flash('success', resolve ? 'Contest marked resolved.' : 'Contest reopened.');
-  res.redirect('/admin/contests');
+  await audit(req.user.id, resolve ? 'rating_appeal_resolved' : 'rating_appeal_reopened', 'player', contest.player_id, { appeal_id: contest.id, note });
+  req.flash('success', resolve ? 'Appeal marked resolved.' : 'Appeal reopened.');
+  res.redirect(String(req.body.return_show || '') === 'reevaluations' ? '/admin/appeals?show=reevaluations' : '/admin/appeals');
 });
 
 // Allowed points for teams in a league this season (blank clears it).

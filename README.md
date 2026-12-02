@@ -9,8 +9,9 @@ Approved raters search for players and score them using the official **GURHA Pla
 ### Public player lookup (no sign-in)
 
 - The home page (`/`) is a public **name search** for the current season. Results and each public player page (`/player/<id>`) show **only** the player's name, teams, jersey numbers and rating (level and average points). No rating counts, raters, comments, scale, dates of birth, emails or notes. Inactive players and rater-added placeholders aren't listed. Signed-in users still go straight to the full app.
-- Each public player page has a **Contest rating** button. The form takes the person's name, email, relationship to the player, the rating they think is right (a required level, BEG to A) and why the current rating is inaccurate; it's saved under **Admin → Contests** (with an open count on the dashboard) and emailed to admins who have alerts turned on, with Reply-To set to the person's address so admins can answer directly. Admins mark each contest resolved with an optional note.
-- Safety: all queries are parameterized (search text never becomes SQL) and `%`/`_` in search text are matched literally; everything shown is HTML-escaped (pages and emails); the contest form has a CSRF token, a hidden honeypot field, length limits, control/invisible-character stripping, a strict single-address email check (blocks header injection), and rejects script/HTML tags; search and contest submissions are rate-limited per IP. Public browsing doesn't create a session, and pages carry `noindex` so search engines don't list player names.
+- Each public player page has an **Appeal rating** button (old *Contest rating* links redirect). The form takes the person's name, email, relationship to the player, the rating they feel is appropriate (a required level, BEG to A) and why the current rating is inaccurate. They can also tick **Request a reevaluation** and give the **date and time of the player's next game** (read in the league's `TIME_ZONE`; must be upcoming and within a year). Appeals are saved under **Admin → Appeals** (with *Open*, *Reevaluations* sorted by game time, and *All*; open count on the dashboard) and emailed to admins who have alerts turned on, with Reply-To set to the person's address so admins can answer directly. Admins mark each appeal resolved with an optional note.
+- **How it works** (`/how-it-works`, linked in the header for everyone): ratings are made by a small committee and are a point in time; the full rating scale; how points are averaged, rounded and mapped to levels (with an example); the new level names; and how to appeal or request a reevaluation. Its tables are generated from the scale in `src/lib/levels.js`, so they always match.
+- Safety: all queries are parameterized (search text never becomes SQL) and `%`/`_` in search text are matched literally; everything shown is HTML-escaped (pages and emails); the appeal form has a CSRF token, a hidden honeypot field, length limits, control/invisible-character stripping, a strict single-address email check (blocks header injection), and rejects script/HTML tags; search and appeal submissions are rate-limited per IP. Public browsing doesn't create a session, and pages carry `noindex` so search engines don't list player names.
 
 **Roles**
 
@@ -32,7 +33,7 @@ People choose **Rater** or **Viewer** when they request access. The admin alert 
 - Request access. An admin must approve the request before the rater can sign in.
 - Two-step verification at every sign-in: an **authenticator app** (TOTP) or **email codes**.
 - Search players by name, team, division or jersey #. Filter by team, position, "not rated by me" or "needs 3rd review".
-- Rate a player with **one overall rating**: pick the level they show (Beginner, D3, D2, D1/C2, C1/B2, B1/A2, A), then Low / Medium / High within it, plus an optional **Comments** box. (Skating, puck skills, passing, shooting, hockey sense and game execution are listed as things to consider, not rated separately.) The points and level update live as you choose.
+- Rate a player with **one overall rating**: pick the level they show (Beginner, D2, D1, C2, C1/B2, B1/A2, A), then Low / Medium / High within it, plus an optional **Comments** box. (Skating, puck skills, passing, shooting, hockey sense and game execution are listed as things to consider, not rated separately.) The points and level update live as you choose.
 - **Admin → Raters**: every rater (including admins and paper raters) with how many players they've rated, how many were disqualified, and when they last rated, for the selected season or all seasons. Click a rater to see each player they rated: team and number, the level and Low/Medium/High they chose, points, date, comments, and paper/disqualified tags, with links to the rating on the player page. The rating count on **Admin → Users** links here too.
 - **Add unlisted players** (raters and admins, from a team page while ratings are open): for someone who isn't on the roster or isn't wearing their rostered number. Enter a name and/or the number they're wearing plus a brief description (required), then rate them right away. They're listed under *Added by raters* on the team, tagged *Added*, and don't count toward the team Score. If two raters add the same name/number on the same team, the first record is reused. Admins see who added them and can merge them into the real player from the player page (*this is really…*); ratings move over and the rostered number stays.
 - After submitting a rating, the rater goes back to the roster the player was opened from (team page, league, search or unrated list, filters kept), scrolled to that player, even if they went through the player's page first. Only same-site roster pages are used as the return address.
@@ -58,15 +59,17 @@ Raters give each player one overall rating: a level, then **Low / Medium / High*
 | Level | Low | Mid | High |
 |---|---|---|---|
 | BEG (Beginner) | 0 | | |
-| D3 | 1 | 1.5 | 2 |
-| D2 | 3 | 4 | 5 |
-| D1/C2 | 6 | 7 | 8 |
+| D2 *(was D3)* | 1 | 1.5 | 2 |
+| D1 *(was D2)* | 3 | 4 | 5 |
+| C2 *(was D1/C2)* | 6 | 7 | 8 |
 | C1/B2 | 9 | 10 | 11 |
 | B1/A2 | 12 | 13 | 14 |
 | A | 15 | | |
 
+**Level names changed in December 2026** (points and meaning unchanged): D3 → D2, D2 → D1, D1/C2 → C2; C1/B2, B1/A2, A and BEG stay. A one-time update renamed every stored rating, admin level override and appeal.
+
 - **Rating** = the points for the chosen level and step (0–15).
-- **Calculated level**: round the average to the nearest whole point using standard rounding (.5 and up rounds up, so 2.4 → 2 = D3 and 2.5 → 3 = D2), then take the level that point value belongs to (0 BEG, 1–2 D3, 3–5 D2, 6–8 D1/C2, 9–11 C1/B2, 12–14 B1/A2, 15 A). Displayed scores are rounded to 2 decimals the same way.
+- **Calculated level**: round the average to the nearest whole point using standard rounding (.5 and up rounds up, so 2.4 → 2 = D2 and 2.5 → 3 = D1), then take the level that point value belongs to (0 BEG, 1–2 D2, 3–5 D1, 6–8 C2, 9–11 C1/B2, 12–14 B1/A2, 15 A). Displayed scores are rounded to 2 decimals the same way.
 - **Player final rating** (per season) = the average of all raters' points that season. The player's level comes from that average, unless an admin set an override for that season.
 - **3rd review flag**: raters' calculated levels for the player differ by ≥ 2 levels.
 - Ratings made on the old 0–11 scale are still shown (tagged "old 0–11 scale") but don't count toward any average. An admin can edit one to re-score it on the new scale, or delete it so the rater can rate again.

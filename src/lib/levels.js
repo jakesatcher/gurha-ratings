@@ -9,16 +9,18 @@ const STEP_SHORT = { L: 'Low', M: 'Med', H: 'High' };
 
 const BANDS = [
   { level: 'BEG', name: 'Beginner', tier: 'beg', points: { '': 0 } },
-  { level: 'D3', tier: 'd3', points: { L: 1, M: 1.5, H: 2 } },
-  { level: 'D2', tier: 'd2', points: { L: 3, M: 4, H: 5 } },
-  { level: 'D1/C2', tier: 'dc', points: { L: 6, M: 7, H: 8 } },
+  // Renamed in December 2026 (points unchanged): D3 → D2, D2 → D1, D1/C2 → C2. `formerly` keeps the
+  // old name for the How it works page. Tier names are colour classes and kept as they were.
+  { level: 'D2', formerly: 'D3', tier: 'd3', points: { L: 1, M: 1.5, H: 2 } },
+  { level: 'D1', formerly: 'D2', tier: 'd2', points: { L: 3, M: 4, H: 5 } },
+  { level: 'C2', formerly: 'D1/C2', tier: 'dc', points: { L: 6, M: 7, H: 8 } },
   { level: 'C1/B2', tier: 'cb', points: { L: 9, M: 10, H: 11 } },
   { level: 'B1/A2', tier: 'ba', points: { L: 12, M: 13, H: 14 } },
   { level: 'A', tier: 'a', points: { '': 15 } },
 ];
 const LEVELS = BANDS.map((b) => b.level);
 
-// Every selectable grade: key "D2:M" (or just "BEG" / "A"), its level, step and points.
+// Every selectable grade: key "D1:M" (or just "BEG" / "A"), its level, step and points.
 const GRADES = BANDS.flatMap((b) =>
   Object.entries(b.points).map(([step, points]) => ({
     key: step ? `${b.level}:${step}` : b.level,
@@ -71,7 +73,7 @@ function isLevel(v) {
   return LEVELS.includes(v);
 }
 
-// Accepts typed levels loosely (paper entry): "d1/c2", "C2", "D1", "b", "beginner" → canonical level.
+// Accepts typed levels loosely (paper entry): "c2", "D1", "b1/a2", "b", "beginner" → canonical level.
 function normalizeLevel(input) {
   const s = String(input || '').trim().toUpperCase().replace(/\s+/g, '').replace(/[-–]/g, '/');
   if (!s) return null;

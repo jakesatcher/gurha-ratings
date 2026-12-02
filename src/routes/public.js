@@ -1,8 +1,9 @@
 'use strict';
 
-// Public, signed-out pages: search players by name, see a player's teams, numbers and rating, and
-// contest a rating. Deliberately shows nothing else (no rating counts, raters, comments, scale or
-// personal details), and only the current season.
+// Public, signed-out pages: search players by name, see a player's teams, numbers and rating, read
+// How it works, and appeal a rating (optionally asking for a reevaluation at the next game). Player
+// pages deliberately show nothing else (no rating counts, raters, comments or personal details), and
+// only the current season.
 //
 // Injection safety: every query is parameterized (user text is never put into SQL), LIKE wildcards
 // in search text are escaped, all output goes through EJS's HTML escaping, and emails escape HTML and
@@ -15,7 +16,9 @@ const mailer = require('../lib/mailer');
 const emails = require('../lib/emails');
 const { audit } = require('../lib/audit');
 const { searchLimiter, contestLimiter } = require('../lib/limits');
-const { LEVELS } = require('../lib/levels');
+const levels = require('../lib/levels');
+const { LEVELS } = levels;
+const { parseLocalDateTime, formatDateTime } = require('../lib/when');
 
 const router = express.Router();
 
@@ -98,13 +101,26 @@ router.get('/player/:id', searchLimiter, async (req, res) => {
   res.render('public/player', { title: `${found.player.first_name} ${found.player.last_name}`, publicSeason: found.season, player: found.player });
 });
 
-router.get('/player/:id/contest', searchLimiter, async (req, res) => {
-  const found = await publicPlayer(req, res);
-  if (!found) return;
-  res.render('public/contest', { title: 'Contest a rating', publicSeason: found.season, player: found.player, values: {}, errors: [], relationships: RELATIONSHIPS, levelChoices: LEVELS });
+// How ratings work: who rates, the scale, how points become a level, and the level names.
+router.get('/how-it-works', (req, res) => {
+  res.render('public/how', { title: 'How it works', bands: levels.BANDS, bounds: levels.BOUNDS, maxPoints: levels.MAX_POINTS, stepNames: levels.STEP_NAMES });
 });
 
-router.post('/player/:id/contest', contestLimiter, async (req, res) => {
+// "Contest rating" was renamed "Appeal rating"; old links still work.
+router.get('/player/:id/contest', (req, res) => res.redirect(301, `/player/${Number(req.params.id) || 0}/appeal`));
+
+const renderAppeal = (res, { season, player, values = {}, errors = [], status = 200 }) =>
+  res.status(status).render('public/appeal', {
+    title: 'Appeal a rating', publicSeason: season, player, values, errors, relationships: RELATIONSHIPS, levelChoices: LEVELS,
+  });
+
+router.get('/player/:id/appeal', searchLimiter, async (req, res) => {
+  const found = await publicPlayer(req, res);
+  if (!found) return;
+  renderAppeal(res, found);
+});
+
+router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async (req, res) => {
   const found = await publicPlayer(req, res);
   if (!found) return;
   const { season, player } = found;
@@ -114,6 +130,8 @@ router.post('/player/:id/contest', contestLimiter, async (req, res) => {
     relationship: RELATIONSHIPS.includes(req.body.relationship) ? req.body.relationship : '',
     requested_level: LEVELS.includes(req.body.requested_level) ? req.body.requested_level : '',
     message: cleanText(req.body.message, 2000, { multiline: true }),
+    reevaluation: req.body.reevaluation === 'on' || req.body.reevaluation === 'yes',
+    next_game: cleanText(req.body.next_game, 40), // not cut to 16: extra characters must fail the strict date check
   };
   // Honeypot: a hidden field people never see. Bots that fill it get a normal-looking thank-you.
   if (cleanText(req.body.website, 200)) {
@@ -125,17 +143,26 @@ router.post('/player/:id/contest', contestLimiter, async (req, res) => {
   if (!mailer.SAFE_ADDRESS.test(values.email)) errors.push('Enter a valid email address so an admin can reply.');
   if (!values.requested_level) errors.push('Choose the rating you think the player should have.');
   if (values.message.length < 20) errors.push('Explain why the current rating is inaccurate (at least 20 characters).');
+  let nextGameAt = null;
+  if (values.reevaluation) {
+    nextGameAt = parseLocalDateTime(values.next_game);
+    const now = Date.now();
+    if (!nextGameAt) errors.push('Enter the date and time of your next game for the reevaluation.');
+    else if (nextGameAt.getTime() < now - 60 * 60 * 1000) errors.push('The next game date and time is in the past.');
+    else if (nextGameAt.getTime() > now + 366 * 24 * 60 * 60 * 1000) errors.push('The next game must be within the next year.');
+  }
   if (/<\s*\/?\s*(script|iframe|object|embed|style|link|meta|svg)\b|javascript:/i.test(`${values.name} ${values.message}`)) {
     errors.push('Please remove the HTML or code from your message.');
   }
   if (errors.length) {
-    return res.status(422).render('public/contest', { title: 'Contest a rating', publicSeason: season, player, values, errors, relationships: RELATIONSHIPS, levelChoices: LEVELS });
+    return renderAppeal(res, { season, player, values, errors, status: 422 });
   }
   const contest = await db.one(
-    `INSERT INTO rating_contests (player_id, season_id, name, email, relationship, requested_level, message) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [player.id, season.id, values.name, values.email, values.relationship || null, values.requested_level, values.message]
+    `INSERT INTO rating_contests (player_id, season_id, name, email, relationship, requested_level, message, reevaluation, next_game_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [player.id, season.id, values.name, values.email, values.relationship || null, values.requested_level, values.message, values.reevaluation, nextGameAt]
   );
-  await audit(null, 'rating_contested', 'player', player.id, { contest_id: contest.id, season_id: season.id, from: values.name });
+  await audit(null, 'rating_appealed', 'player', player.id, { appeal_id: contest.id, season_id: season.id, from: values.name, reevaluation: values.reevaluation });
 
   const admins = await db.many(`SELECT id, email FROM users WHERE role = 'admin' AND status = 'approved' AND can_login AND notify_access_requests AND email IS NOT NULL`);
   const { n: openCount } = await db.one(`SELECT count(*)::int AS n FROM rating_contests WHERE status = 'open'`);
@@ -153,12 +180,13 @@ router.post('/player/:id/contest', contestLimiter, async (req, res) => {
         currentLevel: player.rating ? player.rating.level : null,
         requestedLevel: values.requested_level,
         message: values.message,
-        reviewUrl: `${config.appUrl}/admin/contests`,
+        reevaluation: values.reevaluation ? formatDateTime(nextGameAt) : null,
+        reviewUrl: `${config.appUrl}/admin/appeals`,
         openCount,
       }),
     });
   }
-  req.flash('success', 'Thanks. Your request was sent to the GURHA admins, who will review the rating and may reply by email.');
+  req.flash('success', `Thanks. Your appeal${values.reevaluation ? ' and reevaluation request were' : ' was'} sent to the GURHA rating committee, who will review it and may reply by email.`);
   res.redirect(`/player/${player.id}`);
 });
 

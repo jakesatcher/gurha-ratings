@@ -1,6 +1,7 @@
 'use strict';
 
-// Public (signed-out) pages: name search, a player's teams/numbers/rating only, and the contest form.
+// Public (signed-out) pages: name search, a player's teams/numbers/rating only, How it works, and the
+// Appeal rating form (with an optional reevaluation request).
 const test = require('node:test');
 const assert = require('node:assert');
 const h = require('./helpers');
@@ -90,12 +91,16 @@ test('search text is never SQL: injection attempts and wildcards are treated as 
   assert.strictEqual((await h.request(app).get('/').query({ q: 'a'.repeat(5000) })).status, 200);
 });
 
-test('public player page: teams, numbers, rating and a Contest rating button only', async () => {
+test('public player page: teams, numbers, rating and an Appeal rating button only', async () => {
   const res = await h.request(app).get(`/player/${ids.Gretzky}`);
   assert.strictEqual(res.status, 200);
   assert.match(res.text, /Wayne Gretzky/);
   assert.match(res.text, /Oilers #99/);
-  assert.match(res.text, /href="\/player\/\d+\/contest">Contest rating/);
+  assert.match(res.text, /href="\/player\/\d+\/appeal">Appeal rating/);
+  assert.match(res.text, /href="\/how-it-works"/);
+  // Old Contest links redirect
+  const old = await h.request(app).get(`/player/${ids.Gretzky}/contest`);
+  assert.deepStrictEqual([old.status, old.headers.location], [301, `/player/${ids.Gretzky}/appeal`]);
   assert.doesNotMatch(res.text, /PRIVATE COMMENT|secret admin note|private\.test|1980|Submitted ratings|Season history/);
   assert.ok(!res.headers['set-cookie']);
   for (const bad of [`/player/${ids.Inactive}`, '/player/999999', "/player/1%20OR%201=1", '/player/abc']) {
@@ -105,9 +110,9 @@ test('public player page: teams, numbers, rating and a Contest rating button onl
   assert.strictEqual((await h.request(app).get(`/players/${ids.Gretzky}`)).headers.location, '/login');
 });
 
-test('contest form: CSRF, validation, header/HTML injection, honeypot, then the admins are emailed', async () => {
+test('appeal form: CSRF, validation, header/HTML injection, honeypot, then the admins are emailed', async () => {
   const visitor = anon();
-  const url = `/player/${ids.Gretzky}/contest`;
+  const url = `/player/${ids.Gretzky}/appeal`;
   const form = await visitor.get(url);
   assert.strictEqual(form.status, 200);
   const csrf = h.csrfFrom(form.text);
@@ -121,7 +126,7 @@ test('contest form: CSRF, validation, header/HTML injection, honeypot, then the 
   const empty = await send({ name: '', email: '', message: 'short' });
   assert.strictEqual(empty.status, 422);
   assert.match(empty.text, /Enter your name[\s\S]*valid email[\s\S]*Choose the rating you think[\s\S]*at least 20 characters/);
-  assert.match(form.text, /name="requested_level"[\s\S]*<option value="D1\/C2"/);
+  assert.match(form.text, /name="requested_level"[\s\S]*<option value="C2"/);
   // Only real levels are accepted
   assert.match((await send({ ...good, requested_level: "A' OR 1=1" })).text, /Choose the rating you think/);
   // Email header injection
@@ -142,13 +147,13 @@ test('contest form: CSRF, validation, header/HTML injection, honeypot, then the 
   const ok = await send({ ...good, message: "Robert'); DROP TABLE ratings;-- <b>bold</b> & \"quotes\" — I play D now." });
   assert.strictEqual(ok.status, 302);
   assert.strictEqual(ok.headers.location, `/player/${ids.Gretzky}`);
-  assert.match((await visitor.get(ok.headers.location)).text, /sent to the GURHA admins/);
+  assert.match((await visitor.get(ok.headers.location)).text, /appeal was sent to the GURHA rating committee/);
   const row = await h.db.one('SELECT * FROM rating_contests');
   assert.deepStrictEqual([row.player_id, row.name, row.email, row.relationship, row.requested_level, row.status], [ids.Gretzky, 'Pat Parent', 'pat@example.com', 'I am this player', 'C1/B2', 'open']);
   assert.match(row.message, /DROP TABLE ratings;-- <b>bold<\/b>/, 'stored as plain text');
   assert.ok(await h.db.one('SELECT count(*) FROM ratings'), 'ratings table untouched');
 
-  const mail = h.mailer.outbox.slice(before).find((m) => /Rating contest: Wayne Gretzky/.test(m.subject));
+  const mail = h.mailer.outbox.slice(before).find((m) => /^Rating appeal: Wayne Gretzky/.test(m.subject));
   assert.ok(mail, 'admin alerted');
   assert.strictEqual(mail.to, 'pub-admin@test.com');
   assert.strictEqual(mail.replyTo, 'pat@example.com');
@@ -157,18 +162,19 @@ test('contest form: CSRF, validation, header/HTML injection, honeypot, then the 
   assert.doesNotMatch(mail.html, /<b>bold<\/b>/);
 
   // Admin reviews it: content escaped, then resolved
-  const page = await admin.get('/admin/contests');
+  assert.strictEqual((await admin.get('/admin/contests')).headers.location, '/admin/appeals');
+  const page = await admin.get('/admin/appeals');
   assert.match(page.text, /Wayne Gretzky/);
   assert.match(page.text, /Thinks the rating should be <span class="level level-cb">C1\/B2/);
   assert.match(page.text, /&lt;b&gt;bold&lt;\/b&gt;/);
   assert.doesNotMatch(page.text, /<b>bold<\/b>/);
-  await h.post(admin, `/admin/contests/${row.id}`, { action: 'resolve', admin_note: 'Rating stays; reviewed game footage.' }, '/admin/contests');
+  await h.post(admin, `/admin/appeals/${row.id}`, { action: 'resolve', admin_note: 'Rating stays; reviewed game footage.' }, '/admin/appeals');
   const done = await h.db.one('SELECT status, admin_note FROM rating_contests WHERE id = $1', [row.id]);
   assert.deepStrictEqual([done.status, done.admin_note], ['resolved', 'Rating stays; reviewed game footage.']);
-  assert.match((await admin.get('/admin')).text, /Open contests/);
-  // Non-admins can't see contests
+  assert.match((await admin.get('/admin')).text, /Open appeals/);
+  // Non-admins can't see appeals
   await h.createUser({ email: 'pub-rater@test.com', name: 'Pub Rater' });
-  assert.strictEqual((await (await h.login(app, 'pub-rater@test.com')).get('/admin/contests')).status, 403);
+  assert.strictEqual((await (await h.login(app, 'pub-rater@test.com')).get('/admin/appeals')).status, 403);
 });
 
 test('cleanText strips control and invisible characters; LIKE text is escaped', () => {
@@ -176,4 +182,69 @@ test('cleanText strips control and invisible characters; LIKE text is escaped', 
   assert.strictEqual(cleanText('  Pat\u0000\r\nParent‮ ', 100), 'Pat Parent');
   assert.strictEqual(cleanText('line1\r\n\r\n\r\n\r\nline2\u0007', 100, { multiline: true }), 'line1\n\nline2');
   assert.strictEqual(likeLiteral('50%_off\\'), '50\\%\\_off\\\\');
+});
+
+test('appeal with a reevaluation request needs a valid upcoming game date/time in league time', async () => {
+  const visitor = anon();
+  const url = `/player/${ids.Lemieux}/appeal`;
+  const form = await visitor.get(url);
+  assert.match(form.text, /name="reevaluation"/);
+  assert.match(form.text, /type="datetime-local" name="next_game"/);
+  const csrf = h.csrfFrom(form.text);
+  const base = { name: 'Mario', email: 'mario@example.com', relationship: 'I am this player', requested_level: 'C1/B2', message: 'My last two seasons were a big step up from this.' };
+  const send = (data) => visitor.post(url).type('form').send({ _csrf: csrf, ...base, ...data });
+  const fmt = (d) => d.toISOString().slice(0, 16); // close enough to league time for future/past checks
+
+  assert.match((await send({ reevaluation: 'on', next_game: '' })).text, /Enter the date and time of your next game/);
+  assert.match((await send({ reevaluation: 'on', next_game: '2026-02-30T19:00' })).text, /Enter the date and time of your next game/);
+  assert.match((await send({ reevaluation: 'on', next_game: "2027-01-01T19:00' OR 1=1" })).text, /Enter the date and time of your next game/);
+  assert.match((await send({ reevaluation: 'on', next_game: fmt(new Date(Date.now() - 3 * 86400000)) })).text, /is in the past/);
+  assert.match((await send({ reevaluation: 'on', next_game: fmt(new Date(Date.now() + 400 * 86400000)) })).text, /within the next year/);
+
+  const before = h.mailer.outbox.length;
+  const game = new Date(Date.now() + 5 * 86400000);
+  const local = `${game.toISOString().slice(0, 10)}T19:30`;
+  const ok = await send({ reevaluation: 'on', next_game: local });
+  assert.strictEqual(ok.status, 302);
+  const row = await h.db.one('SELECT * FROM rating_contests WHERE player_id = $1 ORDER BY id DESC LIMIT 1', [ids.Lemieux]);
+  assert.strictEqual(row.reevaluation, true);
+  assert.strictEqual(row.next_game_at.toLocaleString('en-US', { timeZone: require('../src/config').timeZone, hour: 'numeric', minute: '2-digit' }), '7:30 PM', 'stored as league time');
+  assert.match((await visitor.get(ok.headers.location)).text, /appeal and reevaluation request were sent/);
+  const mail = h.mailer.outbox.slice(before).find((m) => /reevaluation request: Mario Lemieux/.test(m.subject));
+  assert.match(mail.text, /Reevaluation requested at their next game: .*7:30 PM/);
+
+  // Without the checkbox, a stray date is ignored
+  await send({ next_game: 'garbage' });
+  const plain = await h.db.one('SELECT reevaluation, next_game_at FROM rating_contests WHERE player_id = $1 ORDER BY id DESC LIMIT 1', [ids.Lemieux]);
+  assert.deepStrictEqual([plain.reevaluation, plain.next_game_at], [false, null]);
+
+  // Admins can list reevaluation requests by game time
+  const list = await admin.get('/admin/appeals?show=reevaluations');
+  assert.match(list.text, /Reevaluations \(1\)/);
+  assert.match(list.text, /Reevaluation requested<\/strong> · next game <strong>[^<]*7:30 PM/);
+  assert.doesNotMatch(list.text, /Wayne Gretzky/);
+});
+
+test('How it works: committee, point in time, the scale, points to levels, and the new level names', async () => {
+  const res = await h.request(app).get('/how-it-works');
+  assert.strictEqual(res.status, 200);
+  assert.ok(!res.headers['set-cookie'], 'public, no session');
+  assert.match(res.text, /small committee/);
+  assert.match(res.text, /point in time/);
+  // Scale: every level with its Low / Medium / High points
+  assert.match(res.text, />D2<\/span>[\s\S]*?<td class="num">1<\/td><td class="num">1\.5<\/td><td class="num">2<\/td>/);
+  assert.match(res.text, />C2<\/span>[\s\S]*?<td class="num">6<\/td><td class="num">7<\/td><td class="num">8<\/td>/);
+  assert.match(res.text, /A<\/span>[\s\S]*?15 points/);
+  // Points → levels, with standard rounding
+  assert.match(res.text, /rounded to the nearest whole point/);
+  assert.match(res.text, /<td>2\.5 to under 5\.5<\/td>\s*<td>3–5<\/td>\s*<td><span class="level[^"]*">D1</);
+  assert.match(res.text, /<td>14\.5 and up<\/td>\s*<td>15<\/td>/);
+  // Renamed levels
+  for (const [from, to] of [['D3', 'D2'], ['D2', 'D1'], ['D1/C2', 'C2']]) {
+    assert.match(res.text, new RegExp(`<td>${from.replace('/', '\\/')}</td><td aria-hidden="true">→</td><td><span class="level[^"]*">${to.replace('/', '\\/')}<`));
+  }
+  assert.match(res.text, /C1\/B2<\/td><td aria-hidden="true">→<\/td><td><span class="level[^"]*">C1\/B2<\/span>\s*<span class="small muted">unchanged/);
+  // Linked from the header for everyone
+  assert.match((await h.request(app).get('/')).text, /href="\/how-it-works"/);
+  assert.match((await admin.get('/players')).text, /href="\/how-it-works"/);
 });

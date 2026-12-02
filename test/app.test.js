@@ -8,8 +8,8 @@ const ALREADY = 'You already rated this player. If you feel this is an error, or
 
 function fullRating(overrides = {}) {
   return {
-    // One overall rating: D1/C2 Medium = 7 points
-    [S]: 'D1/C2:M',
+    // One overall rating: C2 Medium = 7 points
+    [S]: 'C2:M',
     evidence: 'Good skater',
     ...overrides,
   };
@@ -97,7 +97,7 @@ test('access request → admin approval → MFA → rating once → duplicate er
   assert.strictEqual(incomplete.status, 422);
 
   // Score out of range is rejected
-  const outOfRange = await h.post(raterAgent, `/players/${player.id}/rate`, fullRating({ [S]: 'D1/C2:X' }));
+  const outOfRange = await h.post(raterAgent, `/players/${player.id}/rate`, fullRating({ [S]: 'C2:X' }));
   assert.strictEqual(outOfRange.status, 422);
 
   // Rate
@@ -113,11 +113,11 @@ test('access request → admin approval → MFA → rating once → duplicate er
   assert.ok(dupGet.text.includes(ALREADY), 'revisiting the form shows required message');
   assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings')).n, 1);
 
-  // Player page shows the average (7.00 → D1/C2), the chosen grade, and no separate categories
+  // Player page shows the average (7.00 → C2), the chosen grade, and no separate categories
   const show = await raterAgent.get(`/players/${player.id}`);
   assert.match(show.text, /7\.00/);
-  assert.match(show.text, /level-dc[^>]*>D1\/C2</);
-  assert.match(show.text, /D1\/C2<\/span>\s*Medium/);
+  assert.match(show.text, /level-dc[^>]*>C2</);
+  assert.match(show.text, /C2<\/span>\s*Medium/);
   assert.doesNotMatch(show.text, /Skating|Puck Skills/);
   assert.match(show.text, /Comments/);
   assert.match(show.text, /Good skater/);
@@ -139,7 +139,7 @@ test('access request → admin approval → MFA → rating once → duplicate er
   // Second rater differs by 2+ levels → flagged for third review
   await h.createUser({ email: 'second@test.com', name: 'Second' });
   const second = await h.login(app, 'second@test.com');
-  const r2 = await h.post(second, `/players/${player.id}/rate`, fullRating({ [S]: 'D3:M' }));
+  const r2 = await h.post(second, `/players/${player.id}/rate`, fullRating({ [S]: 'D2:M' }));
   assert.strictEqual(r2.status, 302);
   const review = await second.get('/players?status=review');
   assert.match(review.text, /Example, Wayne/);
@@ -237,7 +237,7 @@ test('seasons: re-rate each season, closed seasons, roster copy and history', as
 
   await h.post(admin, '/admin/players', { first_name: 'Sid', last_name: 'Season', jersey_number: '87', team: 'Penguins', position: 'F' }, '/admin/players/new');
   const sid = await h.db.one(`SELECT id FROM players WHERE last_name = 'Season'`);
-  assert.strictEqual((await h.post(rater, `/players/${sid.id}/rate`, fullRating({ [S]: 'D2:H' }))).status, 302);
+  assert.strictEqual((await h.post(rater, `/players/${sid.id}/rate`, fullRating({ [S]: 'D1:H' }))).status, 302);
 
   // New season copying the roster, made current
   const create = await h.post(admin, '/admin/seasons', { name: 'Next Season', copy_from: String(s1.id), ratings_open: 'on', make_current: 'on' }, '/admin/seasons');
@@ -251,7 +251,7 @@ test('seasons: re-rate each season, closed seasons, roster copy and history', as
 
   // The rater (whose session still points at season 1) switches to season 2 and can rate again
   await h.post(rater, '/season', { season_id: String(s2.id), return_to: '/players' });
-  const rerate = await h.post(rater, `/players/${sid.id}/rate`, fullRating({ season_id: String(s2.id), [S]: 'D1/C2:H' }));
+  const rerate = await h.post(rater, `/players/${sid.id}/rate`, fullRating({ season_id: String(s2.id), [S]: 'C2:H' }));
   assert.strictEqual(rerate.status, 302);
   // …but only once per season
   const dup = await h.post(rater, `/players/${sid.id}/rate`, fullRating({ season_id: String(s2.id) }));
@@ -514,7 +514,7 @@ test('paper forms: admin prints a multi-player sheet and enters it; paper raters
   const quill = saved.find((r) => r.player_id === ids.Quill);
   assert.deepStrictEqual([quill.evidence, quill.final_level], ['Fades late', null]);
   const subGrade = await h.db.one('SELECT grade, score FROM rating_scores WHERE rating_id = $1 AND category_id = $2', [saved.find((r) => r.player_id === ids.Subber).id, OVERALL]);
-  assert.deepStrictEqual([subGrade.grade, Number(subGrade.score)], ['D3:M', 1.5]);
+  assert.deepStrictEqual([subGrade.grade, Number(subGrade.score)], ['D2:M', 1.5]);
   const sub = await h.db.one('SELECT * FROM paper_submissions WHERE rater_id = $1', [paula.id]);
   assert.strictEqual(sub.scan_type, 'image/png');
 
@@ -583,7 +583,7 @@ test('admins change or disqualify ratings only with a reason; disqualified ratin
   const noReason = await h.post(admin, editUrl, fullRating({ [S]: 'A' }), `${editUrl}/edit`);
   assert.strictEqual(noReason.status, 422);
   assert.match(noReason.text, /Enter a reason for changing this rating/);
-  assert.strictEqual((await h.db.one('SELECT grade FROM rating_scores WHERE rating_id = $1 AND category_id = $2', [rating.id, OVERALL])).grade, 'D1/C2:M');
+  assert.strictEqual((await h.db.one('SELECT grade FROM rating_scores WHERE rating_id = $1 AND category_id = $2', [rating.id, OVERALL])).grade, 'C2:M');
 
   // Raters can't disqualify
   assert.strictEqual((await h.post(rater, `${editUrl}/disqualify`, { reason: 'x' })).status, 403);
@@ -636,9 +636,9 @@ test('migration 011 removes ratings made with separate categories, logging each 
     return r.id;
   };
   const oldScale = await mk(raters[0], 1, skating, 9, null); // 0–11 scale
-  const oldCats = await mk(raters[1], 2, skating, 8, 'D1/C2:H'); // level scale, by category
+  const oldCats = await mk(raters[1], 2, skating, 8, 'C2:H'); // level scale, by category
   await h.db.query('INSERT INTO rating_scores (rating_id, category_id, score) VALUES ($1, $2, 8)', [oldCats, OVERALL]); // carried-over overall
-  const current = await mk(raters[2], 2, OVERALL, 7, 'D1/C2:M');
+  const current = await mk(raters[2], 2, OVERALL, 7, 'C2:M');
 
   await h.db.query(sql);
   const left = (await h.db.many('SELECT id FROM ratings WHERE player_id = $1', [player.id])).map((r) => r.id);
@@ -866,7 +866,7 @@ test('Admin → Raters lists raters and the players each one rated', async () =>
     await h.post(admin, '/admin/players', { first_name: f, last_name: l, team: 'RV Team', division: 'RV', jersey_number: j }, '/admin/players/new');
   }
   const ids = Object.fromEntries((await h.db.many(`SELECT id, first_name FROM players WHERE last_name IN ('Rv', 'Rvx')`)).map((p) => [p.first_name, p.id]));
-  await h.post(rater, `/players/${ids.Alpha}/rate`, fullRating({ [S]: 'D2:H', evidence: 'Quick feet' }));
+  await h.post(rater, `/players/${ids.Alpha}/rate`, fullRating({ [S]: 'D1:H', evidence: 'Quick feet' }));
   await h.post(rater, `/players/${ids.Bravo}/rate`, fullRating({ [S]: 'B1/A2:L' }));
   const bravoRating = await h.db.one('SELECT id FROM ratings WHERE player_id = $1', [ids.Bravo]);
   await h.post(admin, `/admin/ratings/${bravoRating.id}/disqualify`, { reason: 'Way off' }, `/players/${ids.Bravo}`);
@@ -879,7 +879,7 @@ test('Admin → Raters lists raters and the players each one rated', async () =>
   const detail = await admin.get(`/admin/raters/${roryId}`);
   assert.match(detail.text, /Rory Rater/);
   assert.match(detail.text, /2 players rated/);
-  assert.match(detail.text, /Rv, Alpha[\s\S]*RV Team #3[\s\S]*D2<\/span>\s*High[\s\S]*5\.00[\s\S]*Quick feet/);
+  assert.match(detail.text, /Rv, Alpha[\s\S]*RV Team #3[\s\S]*D1<\/span>\s*High[\s\S]*5\.00[\s\S]*Quick feet/);
   assert.match(detail.text, /Rv, Bravo<\/a>\s*<span class="tag tag-rejected"[^>]*>disqualified/);
   assert.doesNotMatch(detail.text, /Rvx, Charlie/);
   assert.match((await admin.get(`/admin/raters/${roryId}?season=all`)).text, /<th>Season<\/th>/);
@@ -927,4 +927,28 @@ test('after rating, the rater goes back to the roster the player was opened from
   assert.doesNotMatch(f2.text, /name="back" value="[^"]*evil/);
   const out = await fresh.post(`/players/${dee.id}/rate`).type('form').send({ _csrf: h.csrfFrom(f2.text), ...fullRating(), back: 'https://evil.example/' });
   assert.doesNotMatch(out.headers.location, /evil/);
+});
+
+test('migration 016 renames stored levels: D3 → D2, D2 → D1, D1/C2 → C2', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'src', 'db', 'migrations', '016_rename_levels.sql'), 'utf8');
+  const season = await h.db.one(`INSERT INTO seasons (name) VALUES ('Rename Season') RETURNING id`);
+  const player = await h.db.one(`INSERT INTO players (first_name, last_name) VALUES ('Ren', 'Ame') RETURNING id`);
+  const grades = ['D3:L', 'D2:H', 'D1/C2:M', 'C1/B2:L', 'BEG', 'A'];
+  const ratingIds = [];
+  for (const [i, g] of grades.entries()) {
+    const u = await h.createUser({ email: `ren${i}@test.com`, name: `Ren ${i}` });
+    const r = await h.db.one('INSERT INTO ratings (season_id, player_id, rater_id, scale) VALUES ($1, $2, $3, 2) RETURNING id', [season.id, player.id, u.id]);
+    await h.db.query('INSERT INTO rating_scores (rating_id, category_id, score, grade) VALUES ($1, $2, 1, $3)', [r.id, OVERALL, g]);
+    ratingIds.push(r.id);
+  }
+  const sp = await h.db.one(`INSERT INTO season_players (season_id, player_id, level_override) VALUES ($1, $2, 'D2') RETURNING id`, [season.id, player.id]);
+  const appeal = await h.db.one(`INSERT INTO rating_contests (player_id, name, email, message, requested_level) VALUES ($1, 'x', 'x@test.com', 'm', 'D1/C2') RETURNING id`, [player.id]);
+
+  await h.db.query(sql);
+  const after = await h.db.many('SELECT rs.grade FROM rating_scores rs WHERE rs.rating_id = ANY($1::int[]) ORDER BY rs.rating_id', [ratingIds]);
+  assert.deepStrictEqual(after.map((r) => r.grade), ['D2:L', 'D1:H', 'C2:M', 'C1/B2:L', 'BEG', 'A']);
+  assert.strictEqual((await h.db.one('SELECT level_override FROM season_players WHERE id = $1', [sp.id])).level_override, 'D1');
+  assert.strictEqual((await h.db.one('SELECT requested_level FROM rating_contests WHERE id = $1', [appeal.id])).requested_level, 'C2');
 });

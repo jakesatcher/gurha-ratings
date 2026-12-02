@@ -21,7 +21,7 @@ const MULTIPART_ROUTES = [/^\/admin\/import$/, /^\/admin\/import\/sportsengine$/
 
 // Public pages that anyone can browse without signing in. They have no forms, so they don't start a
 // session (which would store a row for every anonymous visitor and bot).
-const SESSIONLESS_PAGES = [/^\/$/, /^\/player\/\d+$/];
+const SESSIONLESS_PAGES = [/^\/$/, /^\/player\/\d+$/, /^\/how-it-works$/];
 
 // Global CSRF check.
 function csrf(req, res, next) {

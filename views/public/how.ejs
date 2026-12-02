@@ -1,0 +1,86 @@
+<%- include('../partials/head') %>
+<%
+  // Whole-point range each level covers once an average is rounded (e.g. D1 = 3–5).
+  const ranges = bounds.map(function (b, i) {
+    const lo = i === 0 ? 0 : Math.ceil(bounds[i - 1].upper);
+    const hi = b.upper === Infinity ? maxPoints : Math.ceil(b.upper) - 1;
+    return { level: b.level, lo: lo, hi: hi, from: i === 0 ? 0 : bounds[i - 1].upper, to: b.upper };
+  });
+  const renamed = bands.filter(function (b) { return b.formerly; });
+%>
+<section class="card how">
+  <h1>How it works</h1>
+  <p class="lead">How GURHA player ratings are made, what the levels mean, and how to appeal a rating.</p>
+  <nav class="how-toc small" aria-label="On this page">
+    <a href="#committee">Who rates</a> · <a href="#scale">The rating scale</a> · <a href="#points">From points to a level</a> · <a href="#names">New level names</a> · <a href="#appeals">Appeals &amp; reevaluations</a>
+  </nav>
+</section>
+
+<section class="card how" id="committee">
+  <h2>Who rates, and when</h2>
+  <p>Ratings are made by a <strong>small committee</strong> of approved raters. Each committee member watches players in actual games and rates the level they <strong>consistently</strong> show, not one great play or one bad shift, and not reputation, age or size.</p>
+  <p>Every rating is a <strong>point in time</strong>. It reflects the games the committee watched when the rating was made. Players improve, come back from injuries or change roles, so ratings are looked at again each season, and you can ask for a review at any time by appealing or requesting a reevaluation.</p>
+</section>
+
+<section class="card how" id="scale">
+  <h2>The rating scale</h2>
+  <p>A rater picks the level a player shows, then whether they're at the <strong>Low</strong>, <strong>Medium</strong> or <strong>High</strong> end of it. Each choice is worth a set number of points, from 0 to <%= maxPoints %>. Beginner and A are single choices.</p>
+  <div class="table-wrap"><table class="table how-scale">
+    <thead><tr><th>Level</th><th class="num">Low</th><th class="num">Medium</th><th class="num">High</th></tr></thead>
+    <tbody>
+      <% bands.forEach(function (b) { const pts = b.points; const single = Object.keys(pts).length === 1; %>
+        <tr>
+          <td><%- include('../partials/level', { level: b.level }) %><%= b.name ? ` ${b.name}` : '' %></td>
+          <% if (single) { %><td class="num" colspan="3"><%= pts[''] %> points</td>
+          <% } else { %><td class="num"><%= pts.L %></td><td class="num"><%= pts.M %></td><td class="num"><%= pts.H %></td><% } %>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card how" id="points">
+  <h2>From points to a level</h2>
+  <ol>
+    <li>Each committee member's rating is turned into points using the scale above.</li>
+    <li>A player's rating is the <strong>average</strong> of the committee's points for the season.</li>
+    <li>The average is <strong>rounded to the nearest whole point</strong> using standard rounding (.5 and up rounds up), and that whole number gives the level:</li>
+  </ol>
+  <div class="table-wrap"><table class="table how-ranges">
+    <thead><tr><th>Average points</th><th>Rounds to</th><th>Level</th></tr></thead>
+    <tbody>
+      <% ranges.forEach(function (r) { %>
+        <tr>
+          <td><%= r.to === Infinity ? `${r.from} and up` : r.from === 0 ? `under ${r.to}` : `${r.from} to under ${r.to}` %></td>
+          <td><%= r.lo === r.hi ? r.lo : `${r.lo}–${r.hi}` %></td>
+          <td><%- include('../partials/level', { level: r.level }) %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+  <p><strong>Example:</strong> three committee members rate a player C2 Medium (7), C2 High (8) and C1/B2 Medium (10). The average is 8.33, which rounds to 8, so the player is <strong>C2</strong>. If the average were exactly 8.5 it would round up to 9: <strong>C1/B2</strong>.</p>
+  <p>After reviewing the ratings, the committee can set a player's final level for the season.</p>
+</section>
+
+<section class="card how" id="names">
+  <h2>New level names</h2>
+  <p>Some levels have been renamed. <strong>Only the names changed:</strong> each level covers the same skill and is worth the same points as before, so a player who was rated D3 is now D2, with exactly the same points.</p>
+  <div class="table-wrap"><table class="table how-names">
+    <thead><tr><th>Old name</th><th></th><th>New name</th></tr></thead>
+    <tbody>
+      <% renamed.forEach(function (b) { %>
+        <tr><td><%= b.formerly %></td><td aria-hidden="true">→</td><td><%- include('../partials/level', { level: b.level }) %></td></tr>
+      <% }) %>
+      <% bands.filter(function (b) { return !b.formerly; }).forEach(function (b) { %>
+        <tr><td><%= b.level %></td><td aria-hidden="true">→</td><td><%- include('../partials/level', { level: b.level }) %> <span class="small muted">unchanged</span></td></tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card how" id="appeals">
+  <h2>Appeals and reevaluations</h2>
+  <p>If you think a rating is wrong, <a href="/">find the player</a>, open their page and choose <strong>Appeal rating</strong>. Tell the committee the rating you feel is appropriate and why the current one is inaccurate.</p>
+  <p>You can also <strong>request a reevaluation</strong>: give the date and time of the player's next game and the committee will try to watch it. A committee member may reply by email.</p>
+</section>
+<%- include('../partials/foot') %>

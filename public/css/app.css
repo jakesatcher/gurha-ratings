@@ -673,3 +673,13 @@ h2 { text-transform: uppercase; font-weight: 600; }
 .season-filter { margin: 0 0 .75rem; max-width: 26rem; }
 .season-filter label { margin: 0; font-weight: 600; }
 .row-muted td { opacity: .6; }
+.reeval { padding: .4rem .7rem; background: var(--warn-bg); color: var(--warn-text); border-radius: 6px; display: inline-block; }
+.reeval-box { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .9rem .8rem; }
+.reeval-box legend { font-weight: 700; padding: 0 .3rem; }
+.reeval-box input[type="datetime-local"] { max-width: 18rem; }
+.how h2 { margin-top: 0; }
+.how .lead { font-size: 1.05rem; }
+.how-toc a { white-space: nowrap; }
+.how-scale td:first-child, .how-ranges td:last-child { white-space: nowrap; }
+.how-names td:nth-child(2) { width: 2rem; text-align: center; color: var(--muted); }
+html { scroll-padding-top: 1rem; }
