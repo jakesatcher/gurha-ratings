@@ -516,6 +516,34 @@ router.post('/league-caps', async (req, res) => {
   res.redirect(leagueUrl);
 });
 
+// Third review: an admin looked at a flagged player and no changes are needed, so close the flag for
+// this season. It reopens by itself if the counted ratings change.
+router.post('/players/:id/review', async (req, res) => {
+  if (!needSeason(req, res)) return;
+  const entry = await roster.seasonPlayer(req.season.id, id(req));
+  if (!entry) return res.redirect(`/players/${id(req)}`);
+  if (req.body.action === 'reopen') {
+    await db.query('UPDATE season_players SET review_closed_at = NULL, review_closed_by = NULL, review_note = NULL, review_signature = NULL WHERE id = $1', [entry.season_player_id]);
+    await audit(req.user.id, 'third_review_reopened', 'player', entry.id, { season_id: req.season.id });
+    req.flash('success', 'Third review reopened.');
+    return res.redirect(`/players/${entry.id}`);
+  }
+  const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId: req.season.id });
+  const summary = R.summarize(ratings, categories, { ...entry, review_signature: null });
+  if (!summary.needsReview) {
+    req.flash('info', `${entry.first_name} ${entry.last_name} isn't flagged for a third review.`);
+    return res.redirect(`/players/${entry.id}`);
+  }
+  const note = String(req.body.note || '').trim().slice(0, 1000) || null;
+  await db.query(
+    'UPDATE season_players SET review_closed_at = now(), review_closed_by = $1, review_note = $2, review_signature = $3 WHERE id = $4',
+    [req.user.id, note, summary.reviewSignature, entry.season_player_id]
+  );
+  await audit(req.user.id, 'third_review_closed', 'player', entry.id, { season_id: req.season.id, spread: summary.levelSpread, note });
+  req.flash('success', `Third review closed for ${entry.first_name} ${entry.last_name}. It will reopen if the ratings change.`);
+  res.redirect(`/players/${entry.id}`);
+});
+
 router.post('/players/:id/override', async (req, res) => {
   if (!needSeason(req, res)) return;
   const entry = await roster.seasonPlayer(req.season.id, id(req));

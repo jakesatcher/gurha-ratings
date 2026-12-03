@@ -72,7 +72,7 @@ Raters give each player one overall rating: a level, then **Low / Medium / High*
 - **Rating** = the points for the chosen level and step (0–15).
 - **Calculated level**: round the average to the nearest whole point using standard rounding (.5 and up rounds up, so 2.4 → 2 = D2 and 2.5 → 3 = D1), then take the level that point value belongs to (0 BEG, 1–2 D2, 3–5 D1, 6–8 C2, 9–11 C1/B2, 12–14 B1/A2, 15 A). Displayed scores are rounded to 2 decimals the same way.
 - **Player final rating** (per season) = the average of all raters' points that season. The player's level comes from that average, unless an admin set an override for that season.
-- **3rd review flag**: raters' calculated levels for the player differ by ≥ 2 levels.
+- **3rd review flag**: raters' calculated levels for the player differ by ≥ 2 levels. After looking into it, an admin can **close the review** from the player page (with an optional note) when no changes are needed; the flag then disappears from lists, team summaries and the dashboard for that season. It reopens by itself if the counted ratings change (a new rating, an edit, a disqualification or deletion), and admins can reopen it by hand.
 - Ratings made on the old 0–11 scale are still shown (tagged "old 0–11 scale") but don't count toward any average. An admin can edit one to re-score it on the new scale, or delete it so the rater can rate again.
 
 The form has one optional **Comments** box. Admins can still set a final level override per season.

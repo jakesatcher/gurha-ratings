@@ -266,6 +266,7 @@ router.get('/players/:id', requireAuth, async (req, res) => {
   });
   const history = await R.playerHistory(playerId);
   res.render('players/show', {
+    reviewClosedByName: entry && entry.review_closed_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [entry.review_closed_by])) || {}).name : null,
     addedByName: base.added_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [base.added_by])) || {}).name : null,
     // Admins can match a rater-added player to the rostered player they really are.
     matchChoices: base.added_by && req.user.role === 'admin' && req.season

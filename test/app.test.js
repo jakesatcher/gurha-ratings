@@ -952,3 +952,52 @@ test('migration 016 renames stored levels: D3 → D2, D2 → D1, D1/C2 → C2', 
   assert.strictEqual((await h.db.one('SELECT level_override FROM season_players WHERE id = $1', [sp.id])).level_override, 'D1');
   assert.strictEqual((await h.db.one('SELECT requested_level FROM rating_contests WHERE id = $1', [appeal.id])).requested_level, 'C2');
 });
+
+test('third review: an admin closes it when no changes are needed; it reopens if the ratings change', async () => {
+  await h.createUser({ email: 'tr-admin@test.com', name: 'TR Admin', role: 'admin' });
+  const admin = await h.login(app, 'tr-admin@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Trey', last_name: 'Review', team: 'Review Team', division: 'TR' }, '/admin/players/new');
+  const p = await h.db.one(`SELECT id FROM players WHERE last_name = 'Review'`);
+  const raters = [];
+  for (const n of [1, 2, 3]) {
+    await h.createUser({ email: `tr${n}@test.com`, name: `TR Rater ${n}` });
+    raters.push(await h.login(app, `tr${n}@test.com`));
+  }
+  await h.post(raters[0], `/players/${p.id}/rate`, fullRating({ [S]: 'D2:M' }));
+  await h.post(raters[1], `/players/${p.id}/rate`, fullRating({ [S]: 'C2:M' })); // 2 levels apart → flagged
+  const flagged = async () => /third review<\/strong>/.test((await admin.get(`/players/${p.id}`)).text);
+  assert.ok(await flagged());
+  assert.match((await admin.get('/players?status=review')).text, /Review, Trey/);
+  assert.match((await admin.get(`/players/${p.id}`)).text, /Close review: no changes/);
+  assert.doesNotMatch((await raters[0].get(`/players/${p.id}`)).text, /Close review/, 'only admins can close');
+  assert.strictEqual((await h.post(raters[0], `/admin/players/${p.id}/review`, { action: 'close' })).status, 403);
+
+  // Close it
+  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close', note: 'Watched film, both fair.' }, `/players/${p.id}`);
+  assert.ok(!(await flagged()));
+  const closedPage = (await admin.get(`/players/${p.id}`)).text;
+  assert.match(closedPage, /Third review closed by TR Admin on [^.]*\. Raters' levels differ by 2 levels[\s\S]*Note: “Watched film, both fair\.”/);
+  assert.doesNotMatch((await admin.get('/players?status=review')).text, /Review, Trey/);
+  assert.doesNotMatch((await admin.get('/admin')).text, /Trey Review/);
+  const raterView = (await raters[0].get(`/players/${p.id}`)).text;
+  assert.match(raterView, /Third review closed/);
+  assert.doesNotMatch(raterView, /Watched film/, 'note is admin-only');
+
+  // A new rating changes the picture → the flag comes back
+  await h.post(raters[2], `/players/${p.id}/rate`, fullRating({ [S]: 'D1:M' }));
+  assert.ok(await flagged(), 'reopens after a new rating');
+
+  // Close again, then an admin edit to a rating also reopens it
+  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close' }, `/players/${p.id}`);
+  assert.ok(!(await flagged()));
+  const r = await h.db.one('SELECT r.id FROM ratings r JOIN users u ON u.id = r.rater_id WHERE r.player_id = $1 AND u.email = $2', [p.id, 'tr2@test.com']);
+  await h.post(admin, `/admin/ratings/${r.id}`, fullRating({ [S]: 'C2:H', admin_reason: 'typo' }), `/admin/ratings/${r.id}/edit`);
+  assert.ok(await flagged(), 'reopens after a rating is changed');
+
+  // Manual reopen
+  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close' }, `/players/${p.id}`);
+  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'reopen' }, `/players/${p.id}`);
+  assert.ok(await flagged());
+  const actions = (await h.db.many(`SELECT action FROM audit_log WHERE entity = 'player' AND entity_id = $1 AND action LIKE 'third_review%' ORDER BY id`, [p.id])).map((a) => a.action);
+  assert.deepStrictEqual(actions, ['third_review_closed', 'third_review_closed', 'third_review_closed', 'third_review_reopened']);
+});

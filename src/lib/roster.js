@@ -8,6 +8,7 @@ const db = require('../db');
 
 const ROSTER_SELECT = `
   SELECT p.*, sp.id AS season_player_id, sp.season_id, sp.level_override, sp.level_override_note,
+         sp.review_closed_at, sp.review_closed_by, sp.review_note, sp.review_signature,
          pr.team_id, pr.team, pr.division, pr.jersey_number, pr.is_sub,
          (SELECT tr.position FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.position IS NOT NULL
            ORDER BY tr.is_sub, tr.id LIMIT 1) AS position,

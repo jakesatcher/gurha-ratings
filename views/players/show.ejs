@@ -47,7 +47,28 @@
 <% } %>
 
 <% if (summary.needsReview) { %>
-  <div class="alert alert-warn">⚠️ Raters' levels differ by <%= summary.levelSpread %> levels. Per GURHA guidelines this player should be flagged for a <strong>third review</strong>.</div>
+  <div class="alert alert-warn">⚠️ Raters' levels differ by <%= summary.levelSpread %> levels. Per GURHA guidelines this player should be flagged for a <strong>third review</strong>.
+    <% if (isAdmin && onRoster) { %>
+      <form method="post" action="/admin/players/<%= player.id %>/review" class="inline-form review-close">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="action" value="close">
+        <input name="note" maxlength="1000" placeholder="Review note (optional), e.g. ratings checked, no changes" aria-label="Review note">
+        <button class="btn btn-small" type="submit">Close review: no changes</button>
+      </form>
+      <span class="small">If a rating needs changing instead, use <em>Change rating</em> or <em>Disqualify</em> below.</span>
+    <% } %>
+  </div>
+<% } else if (summary.reviewClosed) { %>
+  <div class="alert alert-info">✓ Third review closed<% if (isAdmin) { %><%= locals.reviewClosedByName ? ` by ${reviewClosedByName}` : '' %> on <%= fmtDate(player.review_closed_at) %><% } %>. Raters' levels differ by <%= summary.levelSpread %> levels, and an admin confirmed no changes were needed.
+    <% if (isAdmin && player.review_note) { %><br><span class="small">Note: “<%= player.review_note %>”</span><% } %>
+    <% if (isAdmin) { %>
+      <form method="post" action="/admin/players/<%= player.id %>/review" class="inline">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="action" value="reopen">
+        <button class="btn btn-small" type="submit">Reopen review</button>
+      </form>
+    <% } %>
+  </div>
 <% } %>
 
 <div class="actions">

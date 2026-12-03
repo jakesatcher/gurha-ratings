@@ -690,3 +690,4 @@ html { scroll-padding-top: 1rem; }
 .reply-box > summary { list-style: none; display: inline-flex; }
 .reply-box > summary::-webkit-details-marker { display: none; }
 .reply-box[open] > summary { margin-bottom: .5rem; }
+.review-close { margin: .5rem 0 .25rem; }

@@ -205,6 +205,10 @@ function summarize(allRatings, categories, player = {}) {
   const levelSpread = finalIdx.length > 1 ? Math.max(...finalIdx) - Math.min(...finalIdx) : 0;
 
   const calculatedLevel = levelForScore(avgOverall);
+  // Fingerprint of the counted ratings. A closed third review stays closed only while this matches.
+  const reviewSignature = ratings.map((r) => `${r.id}:${new Date(r.updated_at).getTime()}`).sort().join(',');
+  const flagged = levelSpread >= REVIEW_FLAG_GAP;
+  const reviewClosed = flagged && Boolean(player.review_signature) && player.review_signature === reviewSignature;
   return {
     count,
     legacyCount,
@@ -215,7 +219,9 @@ function summarize(allRatings, categories, player = {}) {
     level: player.level_override || calculatedLevel,
     overridden: Boolean(player.level_override),
     levelSpread,
-    needsReview: levelSpread >= REVIEW_FLAG_GAP,
+    needsReview: flagged && !reviewClosed,
+    reviewClosed,
+    reviewSignature,
   };
 }
 
@@ -233,7 +239,7 @@ async function summariesForPlayers(players, seasonId) {
 // One summary per season the player was rostered or rated in, newest first.
 async function playerHistory(playerId) {
   const entries = await db.many(
-    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, sp.level_override,
+    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, sp.level_override, sp.review_signature,
             (SELECT string_agg(coalesce(t.name, 'No team') || CASE WHEN tr.is_sub THEN ' (sub)' ELSE '' END, ', ' ORDER BY tr.is_sub, t.name)
                FROM team_rosters tr LEFT JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id) AS teams,
             (SELECT tr.jersey_number FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.jersey_number IS NOT NULL
