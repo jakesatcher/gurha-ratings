@@ -413,7 +413,65 @@ router.get('/appeals', async (req, res) => {
   const counts = await db.one(
     `SELECT count(*) FILTER (WHERE status = 'open')::int AS open, count(*) FILTER (WHERE status = 'open' AND reevaluation)::int AS reevaluations FROM rating_contests`
   );
+  const replies = contests.length
+    ? await db.many(
+        `SELECT r.*, u.name AS sent_by_name FROM appeal_replies r LEFT JOIN users u ON u.id = r.sent_by
+          WHERE r.appeal_id = ANY($1::int[]) ORDER BY r.created_at`,
+        [contests.map((c) => c.id)]
+      )
+    : [];
+  for (const c of contests) c.replies = replies.filter((r) => r.appeal_id === c.id);
   res.render('admin/appeals', { title: 'Rating appeals', contests, show, counts, formatDateTime: require('../lib/when').formatDateTime });
+});
+
+// Email the person who appealed, from the site. The reply is kept on the appeal; replies from the
+// person come back to the admin who sent it (Reply-To), or to MAIL_REPLY_TO.
+router.post('/appeals/:id/reply', async (req, res) => {
+  const appeal = await db.one(
+    `SELECT c.*, p.first_name, p.last_name FROM rating_contests c JOIN players p ON p.id = c.player_id WHERE c.id = $1`,
+    [id(req)]
+  );
+  const back = String(req.body.return_show || '') === 'reevaluations' ? '/admin/appeals?show=reevaluations' : String(req.body.return_show || '') === 'all' ? '/admin/appeals?show=all' : '/admin/appeals';
+  if (!appeal) return res.redirect('/admin/appeals');
+  const playerName = `${appeal.first_name} ${appeal.last_name}`;
+  const subject = String(req.body.subject || '').replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 150) || `About your rating appeal for ${playerName}`;
+  const body = String(req.body.body || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, 5000);
+  if (body.length < 2) {
+    req.flash('error', 'Write a message before sending.');
+    return res.redirect(`${back}#appeal-${appeal.id}`);
+  }
+  if (!mailer.SAFE_ADDRESS.test(appeal.email)) {
+    req.flash('error', `Can't email ${appeal.email}: it isn't a valid address.`);
+    return res.redirect(`${back}#appeal-${appeal.id}`);
+  }
+  const email = emails.appealReply({
+    name: appeal.name,
+    playerName,
+    body,
+    appealMessage: appeal.message,
+    appealDate: res.locals.fmtDate(appeal.created_at),
+    adminName: req.body.sign === 'on' ? req.user.name : null,
+  });
+  let status = 'sent';
+  let error = null;
+  try {
+    await mailer.send({ to: appeal.email, ...email, subject, replyTo: req.user.email, idempotencyKey: `appeal-reply-${appeal.id}-${Date.now()}` });
+  } catch (err) {
+    status = 'failed';
+    error = String(err.message || err).slice(0, 500);
+  }
+  await db.query(
+    'INSERT INTO appeal_replies (appeal_id, sent_by, to_address, subject, body, status, error) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+    [appeal.id, req.user.id, appeal.email, subject, body, status, error]
+  );
+  await audit(req.user.id, 'appeal_reply_sent', 'player', appeal.player_id, { appeal_id: appeal.id, to: appeal.email, status });
+  if (status === 'sent' && req.body.resolve === 'on' && appeal.status === 'open') {
+    await db.query(`UPDATE rating_contests SET status = 'resolved', resolved_by = $1, resolved_at = now(), admin_note = coalesce(admin_note, 'Replied by email.') WHERE id = $2`, [req.user.id, appeal.id]);
+    await audit(req.user.id, 'rating_appeal_resolved', 'player', appeal.player_id, { appeal_id: appeal.id, note: 'Replied by email.' });
+  }
+  if (status === 'sent') req.flash('success', `Email sent to ${appeal.name} (${appeal.email}).`);
+  else req.flash('error', `The email to ${appeal.email} couldn't be sent: ${error}. Your message was saved on the appeal; try again later.`);
+  res.redirect(`${back}#appeal-${appeal.id}`);
 });
 
 router.post(['/appeals/:id', '/contests/:id'], async (req, res) => {

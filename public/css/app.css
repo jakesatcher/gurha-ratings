@@ -683,3 +683,10 @@ h2 { text-transform: uppercase; font-weight: 600; }
 .how-scale td:first-child, .how-ranges td:last-child { white-space: nowrap; }
 .how-names td:nth-child(2) { width: 2rem; text-align: center; color: var(--muted); }
 html { scroll-padding-top: 1rem; }
+.reply-list { list-style: none; padding: 0; margin: .25rem 0 .75rem; display: grid; gap: .5rem; }
+.reply { padding: .5rem .75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.reply-failed { border-color: var(--err-text); }
+.reply-box { margin: .5rem 0 .75rem; }
+.reply-box > summary { list-style: none; display: inline-flex; }
+.reply-box > summary::-webkit-details-marker { display: none; }
+.reply-box[open] > summary { margin-bottom: .5rem; }

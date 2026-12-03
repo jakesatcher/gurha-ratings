@@ -142,6 +142,27 @@ function ratingContest({ playerName, teams, name, email, relationship, currentLe
   };
 }
 
+// A committee member's reply to a rating appeal, sent from Admin → Appeals.
+function appealReply({ name, playerName, body, appealMessage, appealDate, adminName }) {
+  const quoted = appealMessage.split('\n').map((l) => `> ${l}`).join('\n');
+  return {
+    kind: 'appeal_reply',
+    text: `Hi ${name},\n\n${body}\n\n${adminName ? `${adminName}\n` : ''}GURHA rating committee\n\nReply to this email to respond.\n\nYour appeal for ${playerName}${appealDate ? ` (${appealDate})` : ''}:\n${quoted}`,
+    html: layout({
+      preheader: `About your rating appeal for ${playerName}`,
+      heading: 'About your rating appeal',
+      body:
+        p(`Hi ${esc(name)},`) +
+        `<div style="margin:0 0 14px;white-space:pre-wrap">${esc(body)}</div>` +
+        p(`${adminName ? `${esc(adminName)}<br>` : ''}GURHA rating committee`) +
+        p('<span style="color:#64748b;font-size:13px">Reply to this email to respond.</span>') +
+        `<p style="margin:18px 0 6px;font-size:13px;color:#64748b">Your appeal for ${esc(playerName)}${appealDate ? ` (${esc(appealDate)})` : ''}:</p>` +
+        `<blockquote style="margin:0 0 14px;padding:10px 14px;background:#f1f5f9;border-left:4px solid ${NAVY};border-radius:6px;white-space:pre-wrap;color:#334155;font-size:14px">${esc(appealMessage)}</blockquote>`,
+      footer: `Greer Upstate Recreational Hockey · <a href="${config.appUrl}/how-it-works" style="color:#64748b">How ratings work</a>`,
+    }),
+  };
+}
+
 // ---------- Password & security ----------
 
 function passwordReset({ link }) {
@@ -193,4 +214,4 @@ function test({ name }) {
   };
 }
 
-module.exports = { layout, ratingContest, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };
+module.exports = { layout, ratingContest, appealReply, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };

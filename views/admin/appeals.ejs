@@ -1,7 +1,7 @@
 <%- include('../partials/head') %>
 <h1>Rating appeals</h1>
 <%- include('_nav') %>
-<p class="muted">Appeals from the public player pages, some with a request for the committee to reevaluate the player at their next game. Reply to the person by email (the alert email's Reply-To is their address).</p>
+<p class="muted">Appeals from the public player pages, some with a request for the committee to reevaluate the player at their next game. Use <strong>Reply by email</strong> on an appeal to answer the person from the site; their replies come back to your own email.</p>
 <p class="actions">
   <a class="btn btn-small <%= show === 'open' ? 'btn-primary' : '' %>" href="/admin/appeals">Open (<%= counts.open %>)</a>
   <a class="btn btn-small <%= show === 'reevaluations' ? 'btn-primary' : '' %>" href="/admin/appeals?show=reevaluations">Reevaluations (<%= counts.reevaluations %>)</a>
@@ -9,7 +9,7 @@
 </p>
 <% if (!contests.length) { %><div class="card"><p class="muted"><%= show === 'all' ? 'No appeals yet.' : show === 'reevaluations' ? 'No open reevaluation requests.' : 'No open appeals.' %></p></div><% } %>
 <% contests.forEach(function (c) { %>
-  <section class="card contest">
+  <section class="card contest" id="appeal-<%= c.id %>">
     <div class="page-head">
       <h2><a href="/players/<%= c.player_id %>"><%= c.first_name %> <%= c.last_name %></a></h2>
       <span class="tag <%= c.status === 'open' ? 'tag-pending' : 'tag-approved' %>"><%= c.status %></span>
@@ -18,6 +18,33 @@
     <% if (c.requested_level) { %><p>Thinks the rating should be <%- include('../partials/level', { level: c.requested_level }) %></p><% } %>
     <% if (c.reevaluation) { %><p class="reeval"><strong>Reevaluation requested</strong> · next game <strong><%= c.next_game_at ? formatDateTime(c.next_game_at) : 'not given' %></strong><% if (c.next_game_at && new Date(c.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>
     <blockquote class="contest-message"><%= c.message %></blockquote>
+    <% if (c.replies.length) { %>
+      <h3 class="small">Emails sent (<%= c.replies.length %>)</h3>
+      <ul class="reply-list">
+        <% c.replies.forEach(function (r) { %>
+          <li class="reply <%= r.status === 'failed' ? 'reply-failed' : '' %>">
+            <div class="small muted"><%= formatDateTime(r.created_at) %> · <%= r.sent_by_name || 'an admin' %> → <%= r.to_address %>
+              <% if (r.status === 'failed') { %><span class="tag tag-rejected" title="<%= r.error || '' %>">not sent</span><% } %></div>
+            <div class="small"><strong><%= r.subject %></strong></div>
+            <div class="pre small"><%= r.body %></div>
+          </li>
+        <% }) %>
+      </ul>
+    <% } %>
+    <details class="reply-box" <%= c.replies.some(function (r) { return r.status === 'failed'; }) ? 'open' : '' %>>
+      <summary class="btn btn-small">Reply by email</summary>
+      <form method="post" action="/admin/appeals/<%= c.id %>/reply" class="stack">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="return_show" value="<%= show %>">
+        <p class="small muted">To <strong><%= c.name %></strong> &lt;<%= c.email %>&gt;. Their appeal is quoted below your message, and their reply comes back to <strong><%= currentUser.email %></strong>.</p>
+        <label>Subject <input name="subject" maxlength="150" value="About your rating appeal for <%= c.first_name %> <%= c.last_name %>"></label>
+        <label>Message <textarea name="body" rows="6" maxlength="5000" required placeholder="Thanks for your appeal…"></textarea></label>
+        <p class="small muted">The email starts with “Hi <%= c.name %>,” for you.</p>
+        <label class="check"><input type="checkbox" name="sign" value="on" checked> Sign with my name (<%= currentUser.name %>)</label>
+        <% if (c.status === 'open') { %><label class="check"><input type="checkbox" name="resolve"> Mark this appeal resolved after sending</label><% } %>
+        <div><button class="btn btn-primary btn-small" type="submit">Send email</button></div>
+      </form>
+    </details>
     <% if (c.status === 'resolved') { %>
       <p class="small">Resolved<%= c.resolved_by_name ? ` by ${c.resolved_by_name}` : '' %> on <%= fmtDate(c.resolved_at) %><%= c.admin_note ? ':' : '.' %></p>
       <% if (c.admin_note) { %><p class="pre small"><%= c.admin_note %></p><% } %>

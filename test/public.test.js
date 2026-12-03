@@ -248,3 +248,48 @@ test('How it works: committee, point in time, the scale, points to levels, and t
   assert.match((await h.request(app).get('/')).text, /href="\/how-it-works"/);
   assert.match((await admin.get('/players')).text, /href="\/how-it-works"/);
 });
+
+test('admins reply to an appeal by email from the site; replies are kept on the appeal', async () => {
+  const visitor = anon();
+  const url = `/player/${ids.Gretzky}/appeal`;
+  const form = await visitor.get(url);
+  await visitor.post(url).type('form').send({
+    _csrf: h.csrfFrom(form.text), name: 'Rhonda Reply', email: 'rhonda@example.com', requested_level: 'C2', message: 'Please look again at my game, I play mostly defense now.',
+  });
+  const appeal = await h.db.one(`SELECT id FROM rating_contests WHERE email = 'rhonda@example.com'`);
+  const page = await admin.get('/admin/appeals');
+  assert.match(page.text, new RegExp(`id="appeal-${appeal.id}"[\\s\\S]*?Reply by email[\\s\\S]*?action="/admin/appeals/${appeal.id}/reply"`));
+
+  // Empty message is refused
+  await h.post(admin, `/admin/appeals/${appeal.id}/reply`, { subject: 'x', body: ' ' }, '/admin/appeals');
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM appeal_replies')).n, 0);
+
+  const before = h.mailer.outbox.length;
+  const sent = await h.post(admin, `/admin/appeals/${appeal.id}/reply`, {
+    subject: 'Your appeal\r\nBcc: victim@example.com', body: 'Hi Rhonda,\nWe will watch your <b>next</b> game & update you.', sign: 'on', resolve: 'on', return_show: 'open',
+  }, '/admin/appeals');
+  assert.strictEqual(sent.headers.location, `/admin/appeals#appeal-${appeal.id}`);
+  const mail = h.mailer.outbox.slice(before).find((m) => m.to === 'rhonda@example.com');
+  assert.ok(mail, 'email sent to the appellant');
+  assert.strictEqual(mail.subject, 'Your appeal Bcc: victim@example.com', 'no header injection through the subject');
+  assert.strictEqual(mail.replyTo, 'pub-admin@test.com', 'their reply comes back to the admin');
+  assert.match(mail.text, /We will watch your <b>next<\/b> game & update you\.\n\nPub Admin\nGURHA rating committee/);
+  assert.match(mail.text, /> Please look again at my game/);
+  assert.match(mail.html, /We will watch your &lt;b&gt;next&lt;\/b&gt; game &amp; update you\./);
+
+  const reply = await h.db.one('SELECT * FROM appeal_replies WHERE appeal_id = $1', [appeal.id]);
+  assert.deepStrictEqual([reply.status, reply.to_address], ['sent', 'rhonda@example.com']);
+  assert.strictEqual((await h.db.one('SELECT status FROM rating_contests WHERE id = $1', [appeal.id])).status, 'resolved');
+  const all = await admin.get('/admin/appeals?show=all');
+  assert.match(all.text, /Emails sent \(1\)[\s\S]*Pub Admin → rhonda@example\.com[\s\S]*&lt;b&gt;next&lt;\/b&gt;/);
+  assert.ok(await h.db.one(`SELECT id FROM audit_log WHERE action = 'appeal_reply_sent' AND details->>'to' = 'rhonda@example.com'`));
+
+  // Unsigned
+  await h.post(admin, `/admin/appeals/${appeal.id}/reply`, { subject: 'Follow-up', body: 'One more thing.' }, '/admin/appeals?show=all');
+  const second = h.mailer.outbox[h.mailer.outbox.length - 1];
+  assert.doesNotMatch(second.text, /Pub Admin/);
+
+  // Admins only
+  const rater = await h.login(app, 'pub-rater@test.com');
+  assert.strictEqual((await h.post(rater, `/admin/appeals/${appeal.id}/reply`, { body: 'hi there' })).status, 403);
+});
