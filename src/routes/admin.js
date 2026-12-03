@@ -8,6 +8,7 @@ const mailer = require('../lib/mailer');
 const emails = require('../lib/emails');
 const sportsengine = require('../lib/sportsengine');
 const TS = require('../lib/teamscore');
+const levels = require('../lib/levels');
 const { requireAdmin } = require('../middleware/auth');
 const { verifyCsrf } = require('../middleware/security');
 const { audit } = require('../lib/audit');
@@ -253,7 +254,7 @@ async function saveEntry(client, seasonId, playerId, e) {
   await roster.upsertMembership(client, spId, { team_id: team && team.id, ...e.add });
 }
 
-async function renderPlayerForm(req, res, { player, entry, errors = [], status = 200 }) {
+async function renderPlayerForm(req, res, { player, entry, errors = [], status = 200, ratingValues = {} }) {
   // Other records that could be the same person (same name, or same last name + date of birth).
   const similar = player.id
     ? await db.many(
@@ -276,6 +277,9 @@ async function renderPlayerForm(req, res, { player, entry, errors = [], status =
     : [];
   res.status(status).render('admin/player-form', {
     rosteredIn,
+    // New players can be rated right away (as the admin adding them) while the season is open.
+    ratingCategories: !player.id && req.season.ratings_open ? await R.getCategories() : [],
+    ratingValues,
     title: player.id ? 'Edit player' : 'Add player',
     player,
     entry,
@@ -296,8 +300,26 @@ router.post('/players', async (req, res) => {
   const p = playerFromBody(req.body);
   p.name_key = nameKey(p.first_name, p.last_name);
   const e = entryFromBody({ ...req.body, on_roster: 'on' });
-  if (!p.first_name || !p.last_name) {
-    return renderPlayerForm(req, res, { player: p, entry: { on_roster: true, memberships: [], ...e.add }, errors: ['First and last name are required.'], status: 422 });
+  const errors = [];
+  if (!p.first_name || !p.last_name) errors.push('First and last name are required.');
+  // Optional rating: given when a level is picked (or comments are typed).
+  const categories = await R.getCategories();
+  const ratingValues = { evidence: req.body.evidence };
+  for (const cat of categories) ratingValues[`score_${cat.id}`] = req.body[`score_${cat.id}`];
+  const picked = categories.some((cat) => req.body[`score_${cat.id}`]);
+  const wantsRating = picked || String(req.body.evidence || '').trim() !== '';
+  let rating = null;
+  if (wantsRating) {
+    if (!req.season.ratings_open) {
+      errors.push(`Ratings for ${req.season.name} are closed, so the player can't be rated now.`);
+    } else {
+      rating = R.parseRatingForm(req.body, categories);
+      const hint = picked ? '' : ' Or clear the comments to add the player without a rating.';
+      errors.push(...rating.errors.map((m) => `Rating: ${m}${hint}`));
+    }
+  }
+  if (errors.length) {
+    return renderPlayerForm(req, res, { player: p, entry: { on_roster: true, memberships: [], ...e.add }, errors, status: 422, ratingValues });
   }
   const row = await db.tx(async (c) => {
     const { rows } = await c.query(
@@ -306,9 +328,14 @@ router.post('/players', async (req, res) => {
     );
     await saveEntry(c, req.season.id, rows[0].id, e);
     await audit(req.user.id, 'player_created', 'player', rows[0].id, { name: `${p.first_name} ${p.last_name}`, season_id: req.season.id }, c);
+    if (rating) {
+      const ratingId = await R.createRating(c, req.season.id, rows[0].id, req.user.id, rating.data, rating.scores);
+      await audit(req.user.id, 'rating_created', 'rating', ratingId, { player_id: rows[0].id, season_id: req.season.id, with_new_player: true }, c);
+    }
     return rows[0];
   });
-  req.flash('success', `${p.first_name} ${p.last_name} added to ${req.season.name}.`);
+  const grade = rating && rating.scores.length === 1 ? levels.gradeByKey(rating.scores[0].grade) : null;
+  req.flash('success', `${p.first_name} ${p.last_name} added to ${req.season.name}${rating ? `, rated ${grade ? grade.label : 'by you'}` : ''}.`);
   res.redirect(req.body.add_another ? '/admin/players/new' : `/players/${row.id}`);
 });
 

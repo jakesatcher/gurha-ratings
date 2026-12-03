@@ -59,6 +59,18 @@
     </div>
     <label class="check"><input type="checkbox" name="is_sub"> Sub on this team</label>
     <p class="small muted">Use the season selector at the top to edit this player's roster entry for another season.</p>
+    <% if (isNew && ratingCategories.length) { %>
+      <h2>Rating <small class="muted">(optional)</small></h2>
+      <p class="small muted">Rate the player now, as you (<%= currentUser.name %>), for <%= season.name %>. Leave it blank to add them without a rating.</p>
+      <% ratingCategories.forEach(function (c) { %>
+        <% if (ratingCategories.length > 1) { %><h3><%= c.name %></h3><% } %>
+        <%- include('../partials/grade-scale', { name: `score_${c.id}`, cur: String(ratingValues[`score_${c.id}`] || ''), label: `${c.name} level`, required: false }) %>
+      <% }) %>
+      <label>Comments <small class="muted">(optional)</small>
+        <textarea name="evidence" rows="2" maxlength="4000"><%= ratingValues.evidence || '' %></textarea></label>
+    <% } else if (isNew && !season.ratings_open) { %>
+      <p class="small muted">Ratings for <%= season.name %> are closed, so new players can't be rated here.</p>
+    <% } %>
     <div class="actions">
       <button class="btn btn-primary" type="submit">Save</button>
       <% if (isNew) { %><button class="btn" type="submit" name="add_another" value="1">Save &amp; add another</button><% } %>

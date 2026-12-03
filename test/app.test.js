@@ -1001,3 +1001,34 @@ test('third review: an admin closes it when no changes are needed; it reopens if
   const actions = (await h.db.many(`SELECT action FROM audit_log WHERE entity = 'player' AND entity_id = $1 AND action LIKE 'third_review%' ORDER BY id`, [p.id])).map((a) => a.action);
   assert.deepStrictEqual(actions, ['third_review_closed', 'third_review_closed', 'third_review_closed', 'third_review_reopened']);
 });
+
+test('Add Player can rate the new player at the same time', async () => {
+  await h.createUser({ email: 'ap-admin@test.com', name: 'AP Admin', role: 'admin' });
+  const admin = await h.login(app, 'ap-admin@test.com');
+  const adminId = (await h.db.one(`SELECT id FROM users WHERE email = 'ap-admin@test.com'`)).id;
+  const form = await admin.get('/admin/players/new');
+  assert.match(form.text, /Rating <small class="muted">\(optional\)/);
+  assert.match(form.text, new RegExp(`name="${S}" value="C2:M"`));
+
+  // With a rating
+  const res = await h.post(admin, '/admin/players', { first_name: 'Ada', last_name: 'Addrate', team: 'AP Team', division: 'AP', jersey_number: '4', [S]: 'C2:H', evidence: 'Smooth skater' }, '/admin/players/new');
+  assert.strictEqual(res.status, 302);
+  const p = await h.db.one(`SELECT id FROM players WHERE last_name = 'Addrate'`);
+  const r = await h.db.one('SELECT r.rater_id, r.evidence, rs.grade, rs.score FROM ratings r JOIN rating_scores rs ON rs.rating_id = r.id WHERE r.player_id = $1', [p.id]);
+  assert.deepStrictEqual([r.rater_id, r.evidence, r.grade, Number(r.score)], [adminId, 'Smooth skater', 'C2:H', 8]);
+  assert.match((await admin.get(res.headers.location)).text, /Ada Addrate added to .*, rated C2 High\./);
+
+  // Without a rating: just the player
+  await h.post(admin, '/admin/players', { first_name: 'Nora', last_name: 'Norate', team: 'AP Team', division: 'AP' }, '/admin/players/new');
+  const n = await h.db.one(`SELECT id FROM players WHERE last_name = 'Norate'`);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS c FROM ratings WHERE player_id = $1', [n.id])).c, 0);
+
+  // Comments without a level, or a made-up level, are refused and nothing is saved
+  const noLevel = await h.post(admin, '/admin/players', { first_name: 'Cee', last_name: 'Commentonly', evidence: 'Fast' }, '/admin/players/new');
+  assert.strictEqual(noLevel.status, 422);
+  assert.match(noLevel.text, /Rating: .*choose a level[\s\S]*Or clear the comments/);
+  assert.match(noLevel.text, /value="Cee"/, 'form keeps what was typed');
+  const bad = await h.post(admin, '/admin/players', { first_name: 'Bea', last_name: 'Badlevel', [S]: 'Z9:H' }, '/admin/players/new');
+  assert.strictEqual(bad.status, 422);
+  assert.strictEqual(await h.db.one(`SELECT id FROM players WHERE last_name IN ('Commentonly', 'Badlevel')`), null);
+});
