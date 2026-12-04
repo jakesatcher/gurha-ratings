@@ -117,7 +117,8 @@ const renderAppeal = (res, { season, player, values = {}, errors = [], status = 
 router.get('/player/:id/appeal', searchLimiter, async (req, res) => {
   const found = await publicPlayer(req, res);
   if (!found) return;
-  renderAppeal(res, found);
+  const values = req.user ? { name: req.user.name || '', email: req.user.email || '' } : {};
+  renderAppeal(res, { ...found, values });
 });
 
 router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async (req, res) => {
@@ -136,7 +137,7 @@ router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async
   // Honeypot: a hidden field people never see. Bots that fill it get a normal-looking thank-you.
   if (cleanText(req.body.website, 200)) {
     req.flash('success', 'Thanks. Your request was sent to the GURHA admins.');
-    return res.redirect(`/player/${player.id}`);
+    return res.redirect(req.user ? `/players/${player.id}` : `/player/${player.id}`);
   }
   const errors = [];
   if (values.name.length < 2) errors.push('Enter your name.');
@@ -187,7 +188,7 @@ router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async
     });
   }
   req.flash('success', `Thanks. Your appeal${values.reevaluation ? ' and reevaluation request were' : ' was'} sent to the GURHA rating committee, who will review it and may reply by email.`);
-  res.redirect(`/player/${player.id}`);
+  res.redirect(req.user ? `/players/${player.id}` : `/player/${player.id}`);
 });
 
 module.exports = router;

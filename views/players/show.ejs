@@ -80,6 +80,9 @@
   <% if (isAdmin) { %>
     <a class="btn" href="/admin/players/<%= player.id %>/edit">Edit player</a>
   <% } %>
+  <% if (canAppeal) { %>
+    <a class="btn" href="/player/<%= player.id %>/appeal">Appeal rating</a>
+  <% } %>
 </div>
 
 <section class="card">

@@ -1,5 +1,5 @@
 <%- include('../partials/head') %>
-<p class="crumbs"><a href="/player/<%= player.id %>">← <%= player.first_name %> <%= player.last_name %></a></p>
+<p class="crumbs"><a href="<%= currentUser ? '/players/' : '/player/' %><%= player.id %>">← <%= player.first_name %> <%= player.last_name %></a></p>
 <section class="card">
   <h1>Appeal a rating</h1>
   <p><strong><%= player.first_name %> <%= player.last_name %></strong> · <%- include('_teams', { teams: player.teams }) %> · <%- include('_rating', { r: player.rating }) %></p>

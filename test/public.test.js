@@ -293,3 +293,24 @@ test('admins reply to an appeal by email from the site; replies are kept on the 
   const rater = await h.login(app, 'pub-rater@test.com');
   assert.strictEqual((await h.post(rater, `/admin/appeals/${appeal.id}/reply`, { body: 'hi there' })).status, 403);
 });
+
+test('signed-in player pages have the same Appeal rating option, prefilled with the user', async () => {
+  const page = await admin.get(`/players/${ids.Gretzky}`);
+  assert.match(page.text, new RegExp(`href="/player/${ids.Gretzky}/appeal">Appeal rating`));
+  // Not offered for inactive players or rater-added placeholders
+  assert.doesNotMatch((await admin.get(`/players/${ids.Inactive}`)).text, /Appeal rating/);
+  const unlisted = await h.db.one('SELECT id FROM players WHERE added_by IS NOT NULL LIMIT 1');
+  assert.doesNotMatch((await admin.get(`/players/${unlisted.id}`)).text, /Appeal rating/);
+
+  const form = await admin.get(`/player/${ids.Gretzky}/appeal`);
+  assert.match(form.text, /name="name"[^>]*value="Pub Admin"/);
+  assert.match(form.text, /name="email"[^>]*value="pub-admin@test\.com"/);
+  assert.match(form.text, new RegExp(`class="crumbs"><a href="/players/${ids.Gretzky}"`));
+
+  const sent = await admin.post(`/player/${ids.Gretzky}/appeal`).type('form').send({
+    _csrf: h.csrfFrom(form.text), name: 'Pub Admin', email: 'pub-admin@test.com', relationship: 'Other', requested_level: 'B1/A2', message: 'Logged-in appeal from the full player page, please review.',
+  });
+  assert.strictEqual(sent.headers.location, `/players/${ids.Gretzky}`, 'back to the signed-in player page');
+  assert.ok(await h.db.one(`SELECT id FROM rating_contests WHERE message LIKE 'Logged-in appeal%'`));
+  assert.match((await admin.get(sent.headers.location)).text, /appeal was sent/);
+});
