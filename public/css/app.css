@@ -691,3 +691,6 @@ html { scroll-padding-top: 1rem; }
 .reply-box > summary::-webkit-details-marker { display: none; }
 .reply-box[open] > summary { margin-bottom: .5rem; }
 .review-close { margin: .5rem 0 .25rem; }
+.review-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; padding: .6rem 0; border-top: 1px solid var(--border); }
+.review-row:first-of-type { border-top: 0; }
+.review-row .review-close { margin: 0; flex: 1 1 22rem; max-width: 30rem; }

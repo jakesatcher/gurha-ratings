@@ -1,0 +1,46 @@
+<%- include('../partials/head') %>
+<h1>Reviews</h1>
+<%- include('_nav') %>
+<p class="muted">Players in <strong><%= season.name %></strong> whose raters' levels differ by 2 or more. Look into each one: if a rating is wrong, change or disqualify it (admins) or ask the rater; if the ratings stand, close the review. A closed review reopens by itself if the ratings change.</p>
+
+<section class="card">
+  <h2>Open (<%= open.length %>)</h2>
+  <% if (!open.length) { %><p class="muted">No players need a third review.</p><% } %>
+  <% open.forEach(function (p) { const s = summaries.get(p.id); %>
+    <div class="review-row">
+      <div>
+        <a href="/players/<%= p.id %>"><strong><%= p.last_name %>, <%= p.first_name %></strong></a>
+        <span class="small muted"><%= p.team || 'No team' %><%= p.jersey_number ? ` #${p.jersey_number}` : '' %> · <%= s.count %> ratings · levels differ by <%= s.levelSpread %> · avg <%= fmt(s.avgOverall) %></span>
+        <%- include('../partials/level', { level: s.level }) %>
+      </div>
+      <form method="post" action="/reviews/players/<%= p.id %>/third-review" class="inline-form review-close">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="action" value="close">
+        <input type="hidden" name="return_to" value="list">
+        <input name="note" maxlength="1000" placeholder="Review note (optional)" aria-label="Review note for <%= p.first_name %> <%= p.last_name %>">
+        <button class="btn btn-small" type="submit">Close review: no changes</button>
+      </form>
+    </div>
+  <% }) %>
+</section>
+
+<% if (closed.length) { %>
+<section class="card">
+  <h2>Closed (<%= closed.length %>)</h2>
+  <% closed.forEach(function (p) { const s = summaries.get(p.id); %>
+    <div class="review-row">
+      <div>
+        <a href="/players/<%= p.id %>"><%= p.last_name %>, <%= p.first_name %></a>
+        <span class="small muted">closed<%= closers.get(p.review_closed_by) ? ` by ${closers.get(p.review_closed_by)}` : '' %> on <%= fmtDate(p.review_closed_at) %><%= p.review_note ? ` · “${p.review_note}”` : '' %></span>
+      </div>
+      <form method="post" action="/reviews/players/<%= p.id %>/third-review" class="inline">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="action" value="reopen">
+        <input type="hidden" name="return_to" value="list">
+        <button class="btn btn-small" type="submit">Reopen</button>
+      </form>
+    </div>
+  <% }) %>
+</section>
+<% } %>
+<%- include('../partials/foot') %>

@@ -21,6 +21,9 @@
     <nav class="nav" aria-label="Main">
       <a href="/players" class="<%= path.startsWith('/players') ? 'active' : '' %>">Players</a>
       <a href="/reports/teams" class="<%= path.startsWith('/reports') ? 'active' : '' %>">Teams</a>
+      <% if (currentUser.canRate) { %>
+        <a href="/reviews" class="<%= path.startsWith('/reviews') ? 'active' : '' %>">Reviews</a>
+      <% } %>
       <a href="/how-it-works" class="<%= path === '/how-it-works' ? 'active' : '' %>">How it works</a>
       <% if (currentUser.role === 'admin') { %>
         <a href="/admin" class="<%= path.startsWith('/admin') ? 'active' : '' %>">Admin</a>

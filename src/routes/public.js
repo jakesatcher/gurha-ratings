@@ -182,7 +182,7 @@ router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async
         requestedLevel: values.requested_level,
         message: values.message,
         reevaluation: values.reevaluation ? formatDateTime(nextGameAt) : null,
-        reviewUrl: `${config.appUrl}/admin/appeals`,
+        reviewUrl: `${config.appUrl}/reviews/appeals`,
         openCount,
       }),
     });

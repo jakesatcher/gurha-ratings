@@ -969,34 +969,41 @@ test('third review: an admin closes it when no changes are needed; it reopens if
   assert.ok(await flagged());
   assert.match((await admin.get('/players?status=review')).text, /Review, Trey/);
   assert.match((await admin.get(`/players/${p.id}`)).text, /Close review: no changes/);
-  assert.doesNotMatch((await raters[0].get(`/players/${p.id}`)).text, /Close review/, 'only admins can close');
-  assert.strictEqual((await h.post(raters[0], `/admin/players/${p.id}/review`, { action: 'close' })).status, 403);
+  assert.match((await raters[0].get(`/players/${p.id}`)).text, /Close review: no changes/, 'raters can close it too');
+  assert.match((await raters[0].get('/reviews/third')).text, /Review, Trey[\s\S]*Close review: no changes/);
+  await h.createUser({ email: 'tr-viewer@test.com', name: 'TR Viewer', role: 'viewer' });
+  const viewer = await h.login(app, 'tr-viewer@test.com');
+  assert.doesNotMatch((await viewer.get(`/players/${p.id}`)).text, /Close review/);
+  assert.strictEqual((await h.post(viewer, `/reviews/players/${p.id}/third-review`, { action: 'close' })).status, 403);
+  assert.strictEqual((await viewer.get('/reviews/third')).status, 403);
 
   // Close it
-  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close', note: 'Watched film, both fair.' }, `/players/${p.id}`);
+  await h.post(admin, `/reviews/players/${p.id}/third-review`, { action: 'close', note: 'Watched film, both fair.' }, `/players/${p.id}`);
   assert.ok(!(await flagged()));
   const closedPage = (await admin.get(`/players/${p.id}`)).text;
   assert.match(closedPage, /Third review closed by TR Admin on [^.]*\. Raters' levels differ by 2 levels[\s\S]*Note: “Watched film, both fair\.”/);
   assert.doesNotMatch((await admin.get('/players?status=review')).text, /Review, Trey/);
   assert.doesNotMatch((await admin.get('/admin')).text, /Trey Review/);
   const raterView = (await raters[0].get(`/players/${p.id}`)).text;
-  assert.match(raterView, /Third review closed/);
-  assert.doesNotMatch(raterView, /Watched film/, 'note is admin-only');
+  assert.match(raterView, /Third review closed by TR Admin/);
+  assert.match(raterView, /Watched film/, 'raters see the note');
+  assert.doesNotMatch((await viewer.get(`/players/${p.id}`)).text, /Watched film/, 'viewers do not');
+  assert.match((await raters[0].get('/reviews/third')).text, /Closed \(1\)[\s\S]*Review, Trey[\s\S]*closed by TR Admin/);
 
   // A new rating changes the picture → the flag comes back
   await h.post(raters[2], `/players/${p.id}/rate`, fullRating({ [S]: 'D1:M' }));
   assert.ok(await flagged(), 'reopens after a new rating');
 
   // Close again, then an admin edit to a rating also reopens it
-  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close' }, `/players/${p.id}`);
-  assert.ok(!(await flagged()));
+  await h.post(raters[0], `/reviews/players/${p.id}/third-review`, { action: 'close', return_to: 'list' }, '/reviews/third');
+  assert.ok(!(await flagged()), 'a rater closed it from the list');
   const r = await h.db.one('SELECT r.id FROM ratings r JOIN users u ON u.id = r.rater_id WHERE r.player_id = $1 AND u.email = $2', [p.id, 'tr2@test.com']);
   await h.post(admin, `/admin/ratings/${r.id}`, fullRating({ [S]: 'C2:H', admin_reason: 'typo' }), `/admin/ratings/${r.id}/edit`);
   assert.ok(await flagged(), 'reopens after a rating is changed');
 
   // Manual reopen
-  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'close' }, `/players/${p.id}`);
-  await h.post(admin, `/admin/players/${p.id}/review`, { action: 'reopen' }, `/players/${p.id}`);
+  await h.post(admin, `/reviews/players/${p.id}/third-review`, { action: 'close' }, `/players/${p.id}`);
+  await h.post(raters[1], `/reviews/players/${p.id}/third-review`, { action: 'reopen' }, `/players/${p.id}`);
   assert.ok(await flagged());
   const actions = (await h.db.many(`SELECT action FROM audit_log WHERE entity = 'player' AND entity_id = $1 AND action LIKE 'third_review%' ORDER BY id`, [p.id])).map((a) => a.action);
   assert.deepStrictEqual(actions, ['third_review_closed', 'third_review_closed', 'third_review_closed', 'third_review_reopened']);

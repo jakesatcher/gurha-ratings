@@ -421,100 +421,8 @@ router.post('/players/:id/delete', async (req, res) => {
   res.redirect('/admin/players');
 });
 
-// ---------- Rating appeals (and reevaluation requests) from the public ----------
-
-router.get('/contests', (req, res) => res.redirect(301, '/admin/appeals'));
-
-router.get('/appeals', async (req, res) => {
-  const show = ['all', 'reevaluations'].includes(req.query.show) ? req.query.show : 'open';
-  const contests = await db.many(
-    `SELECT c.*, p.first_name, p.last_name, s.name AS season_name, u.name AS resolved_by_name
-       FROM rating_contests c
-       JOIN players p ON p.id = c.player_id
-       LEFT JOIN seasons s ON s.id = c.season_id
-       LEFT JOIN users u ON u.id = c.resolved_by
-      ${show === 'open' ? "WHERE c.status = 'open'" : show === 'reevaluations' ? "WHERE c.status = 'open' AND c.reevaluation" : ''}
-      ORDER BY (c.status = 'open') DESC, ${show === 'reevaluations' ? 'c.next_game_at ASC NULLS LAST,' : ''} c.created_at DESC
-      LIMIT 200`
-  );
-  const counts = await db.one(
-    `SELECT count(*) FILTER (WHERE status = 'open')::int AS open, count(*) FILTER (WHERE status = 'open' AND reevaluation)::int AS reevaluations FROM rating_contests`
-  );
-  const replies = contests.length
-    ? await db.many(
-        `SELECT r.*, u.name AS sent_by_name FROM appeal_replies r LEFT JOIN users u ON u.id = r.sent_by
-          WHERE r.appeal_id = ANY($1::int[]) ORDER BY r.created_at`,
-        [contests.map((c) => c.id)]
-      )
-    : [];
-  for (const c of contests) c.replies = replies.filter((r) => r.appeal_id === c.id);
-  res.render('admin/appeals', { title: 'Rating appeals', contests, show, counts, formatDateTime: require('../lib/when').formatDateTime });
-});
-
-// Email the person who appealed, from the site. The reply is kept on the appeal; replies from the
-// person come back to the admin who sent it (Reply-To), or to MAIL_REPLY_TO.
-router.post('/appeals/:id/reply', async (req, res) => {
-  const appeal = await db.one(
-    `SELECT c.*, p.first_name, p.last_name FROM rating_contests c JOIN players p ON p.id = c.player_id WHERE c.id = $1`,
-    [id(req)]
-  );
-  const back = String(req.body.return_show || '') === 'reevaluations' ? '/admin/appeals?show=reevaluations' : String(req.body.return_show || '') === 'all' ? '/admin/appeals?show=all' : '/admin/appeals';
-  if (!appeal) return res.redirect('/admin/appeals');
-  const playerName = `${appeal.first_name} ${appeal.last_name}`;
-  const subject = String(req.body.subject || '').replace(/[\u0000-\u001F\u007F]+/g, ' ').trim().slice(0, 150) || `About your rating appeal for ${playerName}`;
-  const body = String(req.body.body || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, 5000);
-  if (body.length < 2) {
-    req.flash('error', 'Write a message before sending.');
-    return res.redirect(`${back}#appeal-${appeal.id}`);
-  }
-  if (!mailer.SAFE_ADDRESS.test(appeal.email)) {
-    req.flash('error', `Can't email ${appeal.email}: it isn't a valid address.`);
-    return res.redirect(`${back}#appeal-${appeal.id}`);
-  }
-  const email = emails.appealReply({
-    name: appeal.name,
-    playerName,
-    body,
-    appealMessage: appeal.message,
-    appealDate: res.locals.fmtDate(appeal.created_at),
-    adminName: req.body.sign === 'on' ? req.user.name : null,
-  });
-  let status = 'sent';
-  let error = null;
-  try {
-    await mailer.send({ to: appeal.email, ...email, subject, replyTo: req.user.email, idempotencyKey: `appeal-reply-${appeal.id}-${Date.now()}` });
-  } catch (err) {
-    status = 'failed';
-    error = String(err.message || err).slice(0, 500);
-  }
-  await db.query(
-    'INSERT INTO appeal_replies (appeal_id, sent_by, to_address, subject, body, status, error) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [appeal.id, req.user.id, appeal.email, subject, body, status, error]
-  );
-  await audit(req.user.id, 'appeal_reply_sent', 'player', appeal.player_id, { appeal_id: appeal.id, to: appeal.email, status });
-  if (status === 'sent' && req.body.resolve === 'on' && appeal.status === 'open') {
-    await db.query(`UPDATE rating_contests SET status = 'resolved', resolved_by = $1, resolved_at = now(), admin_note = coalesce(admin_note, 'Replied by email.') WHERE id = $2`, [req.user.id, appeal.id]);
-    await audit(req.user.id, 'rating_appeal_resolved', 'player', appeal.player_id, { appeal_id: appeal.id, note: 'Replied by email.' });
-  }
-  if (status === 'sent') req.flash('success', `Email sent to ${appeal.name} (${appeal.email}).`);
-  else req.flash('error', `The email to ${appeal.email} couldn't be sent: ${error}. Your message was saved on the appeal; try again later.`);
-  res.redirect(`${back}#appeal-${appeal.id}`);
-});
-
-router.post(['/appeals/:id', '/contests/:id'], async (req, res) => {
-  const contest = await db.one('SELECT * FROM rating_contests WHERE id = $1', [id(req)]);
-  if (!contest) return res.redirect('/admin/appeals');
-  const resolve = req.body.action !== 'reopen';
-  const note = String(req.body.admin_note || '').trim().slice(0, 2000) || null;
-  if (resolve) {
-    await db.query(`UPDATE rating_contests SET status = 'resolved', admin_note = $1, resolved_by = $2, resolved_at = now() WHERE id = $3`, [note, req.user.id, contest.id]);
-  } else {
-    await db.query(`UPDATE rating_contests SET status = 'open', resolved_by = NULL, resolved_at = NULL WHERE id = $1`, [contest.id]);
-  }
-  await audit(req.user.id, resolve ? 'rating_appeal_resolved' : 'rating_appeal_reopened', 'player', contest.player_id, { appeal_id: contest.id, note });
-  req.flash('success', resolve ? 'Appeal marked resolved.' : 'Appeal reopened.');
-  res.redirect(String(req.body.return_show || '') === 'reevaluations' ? '/admin/appeals?show=reevaluations' : '/admin/appeals');
-});
+// Appeals moved to /reviews (raters and admins); old admin links still work.
+router.get(['/contests', '/appeals'], (req, res) => res.redirect(301, '/reviews/appeals'));
 
 // Allowed points for teams in a league this season (blank clears it).
 router.post('/league-caps', async (req, res) => {
@@ -541,34 +449,6 @@ router.post('/league-caps', async (req, res) => {
   await audit(req.user.id, 'league_cap_set', 'season', req.season.id, { division, max_points: max });
   req.flash('success', `${division || 'No league'} allowance set to ${max} (cap ${TS.capFor(max).toFixed(2)} points per team) for ${req.season.name}.`);
   res.redirect(leagueUrl);
-});
-
-// Third review: an admin looked at a flagged player and no changes are needed, so close the flag for
-// this season. It reopens by itself if the counted ratings change.
-router.post('/players/:id/review', async (req, res) => {
-  if (!needSeason(req, res)) return;
-  const entry = await roster.seasonPlayer(req.season.id, id(req));
-  if (!entry) return res.redirect(`/players/${id(req)}`);
-  if (req.body.action === 'reopen') {
-    await db.query('UPDATE season_players SET review_closed_at = NULL, review_closed_by = NULL, review_note = NULL, review_signature = NULL WHERE id = $1', [entry.season_player_id]);
-    await audit(req.user.id, 'third_review_reopened', 'player', entry.id, { season_id: req.season.id });
-    req.flash('success', 'Third review reopened.');
-    return res.redirect(`/players/${entry.id}`);
-  }
-  const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId: req.season.id });
-  const summary = R.summarize(ratings, categories, { ...entry, review_signature: null });
-  if (!summary.needsReview) {
-    req.flash('info', `${entry.first_name} ${entry.last_name} isn't flagged for a third review.`);
-    return res.redirect(`/players/${entry.id}`);
-  }
-  const note = String(req.body.note || '').trim().slice(0, 1000) || null;
-  await db.query(
-    'UPDATE season_players SET review_closed_at = now(), review_closed_by = $1, review_note = $2, review_signature = $3 WHERE id = $4',
-    [req.user.id, note, summary.reviewSignature, entry.season_player_id]
-  );
-  await audit(req.user.id, 'third_review_closed', 'player', entry.id, { season_id: req.season.id, spread: summary.levelSpread, note });
-  req.flash('success', `Third review closed for ${entry.first_name} ${entry.last_name}. It will reopen if the ratings change.`);
-  res.redirect(`/players/${entry.id}`);
 });
 
 router.post('/players/:id/override', async (req, res) => {
