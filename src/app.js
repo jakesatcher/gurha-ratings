@@ -143,6 +143,7 @@ function createApp() {
   app.use(require('./routes/players'));
   app.use(require('./routes/reviews'));
   app.use(require('./routes/captains'));
+  app.use(require('./routes/analytics'));
   app.use('/admin', require('./routes/admin'));
 
 

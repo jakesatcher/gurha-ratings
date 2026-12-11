@@ -1166,3 +1166,70 @@ test('migration 020 rescores existing ratings to the new points, logs before/aft
   const admin = await h.login(app, 'rescore-admin@test.com');
   assert.match((await admin.get('/how-it-works')).text, /Climber, Re<\/a><\/td><td>Rescore Season<\/td>\s*<td class="num">14\.33 B1\/A2<\/td>/);
 });
+
+test('Analytics: admins refresh league insights from live ratings; signed-in users view them', async () => {
+  await h.createUser({ email: 'an-admin@test.com', name: 'An Admin', role: 'admin' });
+  const admin = await h.login(app, 'an-admin@test.com');
+  await h.db.query(`INSERT INTO seasons (name, is_current) VALUES ('Analytics Season', false)`);
+  const season = await h.db.one(`SELECT id FROM seasons WHERE name = 'Analytics Season'`);
+  await h.post(admin, '/season', { season_id: String(season.id) });
+  const add = (f, l, team, division, extra = {}) => h.post(admin, '/admin/players', { first_name: f, last_name: l, team, division, ...extra }, '/admin/players/new');
+  // Old-style league names: "D3" is today's D2, "D1C2" today's C2
+  await add('Al', 'Alpha', 'Dee Team', 'D3', { jersey_number: '1' });
+  await add('Bo', 'Bravo', 'Dee Team', 'D3');
+  await add('Cy', 'Cross', 'Dee Team', 'D3', { jersey_number: '9' });
+  await add('Di', 'Delta', 'See Team </script><b>x</b>', 'D1C2');
+  const ids = Object.fromEntries((await h.db.many(`SELECT id, last_name FROM players WHERE last_name IN ('Alpha','Bravo','Cross','Delta')`)).map((p) => [p.last_name, p.id]));
+  // Cy also plays (as a sub) in the C2 league
+  const cyEdit = await admin.get(`/admin/players/${ids.Cross}/edit`);
+  const spot = (await h.db.one(`SELECT tr.id FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [ids.Cross, season.id])).id;
+  await admin.post(`/admin/players/${ids.Cross}`).type('form').send({ _csrf: h.csrfFrom(cyEdit.text), first_name: 'Cy', last_name: 'Cross', active: 'on', on_roster: 'on', membership_ids: String(spot), [`m_${spot}_jersey`]: '9', team: 'See Team </script><b>x</b>', is_sub: 'on' });
+  await h.post(admin, `/players/${ids.Alpha}/rate`, fullRating({ [S]: 'D2:M' })); // 2
+  await h.post(admin, `/players/${ids.Cross}/rate`, fullRating({ [S]: 'D1:H' })); // 6
+  await h.post(admin, `/players/${ids.Delta}/rate`, fullRating({ [S]: 'C2:H' })); // 9
+
+  // Nothing until an admin refreshes
+  assert.match((await admin.get('/analytics')).text, /No analytics yet/);
+  assert.strictEqual((await admin.get('/api/analytics')).status, 404);
+  const player = await h.createUser({ email: 'an-player@test.com', name: 'An Player', role: 'player' });
+  const pl = await h.login(app, 'an-player@test.com');
+  await h.post(pl, '/season', { season_id: String(season.id) });
+  assert.doesNotMatch((await pl.get('/analytics')).text, /Update analytics/, 'only admins see Update');
+  assert.strictEqual((await h.post(pl, '/api/analytics/refresh', { season_id: String(season.id) }, '/players')).status, 403);
+  assert.strictEqual((await h.request(app).get('/analytics')).headers.location, '/login');
+
+  // Refresh via the API (JSON, CSRF header)
+  const page = await admin.get('/analytics');
+  const r = await admin.post('/api/analytics/refresh').set('Accept', 'application/json').set('X-CSRF-Token', h.csrfFrom(page.text)).send({ season_id: String(season.id) });
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(r.body.summary, { players: 4, rated: 3, ratings: 3, teams: 2 });
+
+  const api = await pl.get(`/api/analytics?season=${season.id}`);
+  assert.strictEqual(api.status, 200);
+  const d = api.body.data;
+  assert.deepStrictEqual(d.meta.order.map((k) => d.leagues[k].name), ['D2', 'C2'], 'old league names shown as today\'s levels, lowest first');
+  const [dd, cc] = d.meta.order.map((k) => d.leagues[k]);
+  assert.deepStrictEqual([dd.players, dd.rated, dd.ratings, dd.wavg, dd.avg, dd.scores], [3, 2, 2, 4, 4, [2, 6]]);
+  assert.deepStrictEqual([cc.players, cc.rated, cc.scores], [2, 2, [6, 9]]);
+  assert.deepStrictEqual([d.overall.multi, d.overall.bycount['2'], dd.x.players, dd.solo.players], [1, 1, 1, 2]);
+  assert.deepStrictEqual(Object.values(d.pairs), [1]);
+  assert.deepStrictEqual(d.xplayers.map((x) => [x.n, x.lv, x.a, x.tm.length]), [['Cy Cross', 'D1', 6, 2]]);
+  const seeTeam = d.teams.find((t) => t.name.startsWith('See Team'));
+  assert.deepStrictEqual([seeTeam.players, seeTeam.subs, seeTeam.x], [2, 1, 1]);
+  assert.strictEqual(d.meta.maxPoints, 20);
+
+  // The page embeds the data safely and draws it with the page script
+  const view = await pl.get('/analytics');
+  assert.match(view.text, /<script type="application\/json" id="data">\{/);
+  assert.doesNotMatch(view.text, /See Team <\/script>/, 'team names cannot break out of the data block');
+  assert.match(view.text, /\/static\/js\/analytics\.js\?v=/);
+  assert.match(view.text, /Updated .* by An Admin/);
+  assert.match((await pl.get('/players')).text, /href="\/analytics"/);
+
+  // Form refresh from the page (admins), recorded in the audit log
+  const form = await h.post(admin, '/api/analytics/refresh', { season_id: String(season.id) }, '/analytics');
+  assert.strictEqual(form.headers.location, `/analytics?season=${season.id}`);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM analytics_snapshots WHERE season_id = $1', [season.id])).n, 2);
+  assert.ok(await h.db.one(`SELECT id FROM audit_log WHERE action = 'analytics_refreshed' AND entity_id = $1`, [season.id]));
+  assert.ok(player);
+});

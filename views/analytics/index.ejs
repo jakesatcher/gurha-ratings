@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>League insights · GURHA Ratings</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="<%= asset('css/analytics.css') %>">
+  <script src="<%= asset('js/app.js') %>" defer></script>
+  <script src="<%= asset('js/analytics.js') %>" defer></script>
+</head>
+<body>
+<div class="sitebar">
+  <div class="wrap">
+    <a href="/players">← GURHA Ratings</a>
+    <% if (seasons.length > 1) { %>
+      <form method="get" action="/analytics" class="sb-season">
+        <label for="season-pick">Season</label>
+        <select id="season-pick" name="season" data-autosubmit>
+          <% seasons.forEach(function (s) { %><option value="<%= s.id %>" <%= viewSeason && viewSeason.id === s.id ? 'selected' : '' %>><%= s.name %></option><% }) %>
+        </select>
+      </form>
+    <% } %>
+    <span class="sb-asof"><% if (snap) { %>Updated <%= fmtDate(snap.created_at) %><%= snap.created_by_name ? ` by ${snap.created_by_name}` : '' %><% } else { %>Not created yet<% } %></span>
+    <% if (currentUser.role === 'admin' && viewSeason) { %>
+      <form method="post" action="/api/analytics/refresh" class="sb-update">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="season_id" value="<%= viewSeason.id %>">
+        <button type="submit">Update analytics</button>
+      </form>
+    <% } %>
+  </div>
+  <% if (flash.length) { %><div class="wrap sb-flash"><% flash.forEach(function (f) { %><p class="sb-<%= f.type %>"><%= f.message %></p><% }) %></div><% } %>
+</div>
+
+<% if (!snap) { %>
+  <main class="band"><div class="wrap">
+    <p class="kicker">League insights<%= viewSeason ? ` · ${viewSeason.name}` : '' %></p>
+    <h1>No analytics yet</h1>
+    <p class="lede"><%= currentUser.role === 'admin' ? 'Click “Update analytics” above to build them from the current ratings. Update again whenever you want fresh numbers.' : 'An admin hasn’t created the analytics for this season yet.' %></p>
+  </div></main>
+<% } else { const d = snap.data, o = d.overall; %>
+<header class="band" style="padding-block:0">
+  <div class="wrap">
+    <div class="brand">GURHA <span>league insights</span> · <%= d.meta.season %></div>
+    <nav class="scroll" id="tabs" aria-label="Leagues"></nav>
+  </div>
+</header>
+
+<main id="view" aria-live="polite"><section class="band"><div class="wrap"><p class="kicker">Loading league data…</p></div></section></main>
+
+<footer class="band">
+  <div class="wrap">
+    <p>Source: GURHA Ratings, <%= d.meta.season %> season, as of <%= fmtDate(snap.created_at) %>: <%= o.players %> players, <%= o.teams %> teams, <%= d.meta.order.length %> league<%= d.meta.order.length === 1 ? '' : 's' %>. Ratings are out of <%= d.meta.maxPoints %>. Admins can update these numbers at any time.</p>
+    <p>League names use the rating site's current level names, and each league shares its color with its level. On older schedules the D2 league may still be called D3, D1 may be called D2, and C2 may be called D1/C2.</p>
+    <p>Weighted averages count every submitted rating, so players rated more often count more; the simple average counts each rated player once. League and team counts include subs. Players with no ratings yet are counted as players but left out of averages. Disqualified ratings and rater-added placeholder players aren't included.</p>
+  </div>
+</footer>
+<script type="application/json" id="data"><%- dataJson %></script>
+<% } %>
+</body>
+</html>

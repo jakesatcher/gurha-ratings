@@ -17,6 +17,18 @@ Approved raters search for players and score them using the official **GURHA Pla
 - **Request a new rating** (anyone, signed in or not): from a player's page, or for someone not listed yet (link under the search results). Optional next-game date/time and message. Handled under **Reviews → Rating requests** (resolve with a note); admins with alerts on are emailed.
 - **Suggest a rating** (player accounts): pick a level and Low/Medium/High for a player with a reason; one pending suggestion per player at a time. Raters and admins approve or reject under **Reviews → Suggestions**. An approved suggestion becomes a rating credited to the player who suggested it (tagged *suggested*) and counts in the average.
 
+### Analytics (league insights)
+
+**Analytics** in the main menu (signed-in users) shows league insights for the selected season: totals, the level mix, a rating-distribution curve per league and per team, team rankings, players shared between leagues (matrix, combinations, Venn diagram with each league's closest partner), team pairings, and every crossover player. It's adapted from the GURHA league-insights page and uses the current 0–20 scale and level bands.
+
+The numbers are a **snapshot**: an admin clicks **Update analytics** (or calls the API) to recompute them from the live ratings whenever they want fresh figures; the page shows when and by whom it was last updated. Weighted averages count every rating; simple averages count each rated player once; unrated players count as players but not in averages; disqualified ratings and rater-added placeholders are left out.
+
+API:
+- `GET /api/analytics?season=<id>` (signed in): the latest snapshot as JSON, with when and by whom it was updated.
+- `POST /api/analytics/refresh` (**admins only**; send the CSRF token as `_csrf` or the `X-CSRF-Token` header, optional `season_id`): recomputes and saves a new snapshot. Returns JSON (`{ ok, updatedAt, summary }`) when asked for JSON, otherwise redirects back to the page. Each refresh is recorded in the audit log.
+
+League names come from SportsEngine and still use the old level names, so they're matched to today's levels: **D3 → D2, D2 → D1, D1C2 → C2**, C1B2 → C1/B2. (The same mapping sets each league's automatic team cap.)
+
 ### Public player lookup (no sign-in)
 
 - The home page (`/`) is a public **name search** for the current season. Results and each public player page (`/player/<id>`) show **only** the player's name, teams, jersey numbers and rating (level and average points). No rating counts, raters, comments, scale, dates of birth, emails or notes. Inactive players and rater-added placeholders aren't listed. Signed-in users still go straight to the full app.

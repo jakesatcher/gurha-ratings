@@ -88,16 +88,18 @@ function normalizeLevel(input) {
   return part || null;
 }
 
-// A league/division name ("C1B2", "C1/B2", "D2", old names like "D3" or "D1C2") → its level, or null.
+// A league/division name → its level, or null. League names (from SportsEngine) still use the old
+// level names: D3 is today's D2, D2 is today's D1 and D1C2 is today's C2, so old names are matched
+// first ("D2" → D1). Names that only exist today (D1, C2) and unchanged ones (C1B2, B1A2, A) match as is.
 function levelForDivision(division) {
   const s = String(division || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!s) return null;
   if (s === 'BEG' || s === 'BEGINNER') return 'BEG';
   const flat = (l) => l.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const current = BANDS.find((b) => flat(b.level) === s);
-  if (current) return current.level;
   const former = BANDS.find((b) => b.formerly && flat(b.formerly) === s);
-  return former ? former.level : null;
+  if (former) return former.level;
+  const current = BANDS.find((b) => flat(b.level) === s);
+  return current ? current.level : null;
 }
 
 function levelLabel(level) {

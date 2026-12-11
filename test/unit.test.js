@@ -129,5 +129,5 @@ test('team score colour: green at/under the limit, yellow ≤5 over, orange ≤1
   // Automatic caps: 17 × the middle points of the league's level
   const { autoCap } = require('../src/lib/teamscore');
   assert.deepStrictEqual(['D2', 'D1', 'C2', 'C1B2', 'C1/B2', 'B1A2', 'A', 'BEG', 'D3', 'D1C2', 'Rec League', ''].map((d) => autoCap(d) && autoCap(d).cap),
-    [34, 85, 136, 187, 187, 238, 340, 0, 34, 136, null, null]);
+    [85, 85, 136, 187, 187, 238, 340, 0, 34, 136, null, null]); // league "D2" is the old name for today's D1
 });
