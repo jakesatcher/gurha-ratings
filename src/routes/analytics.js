@@ -23,10 +23,7 @@ async function seasonFor(req) {
   return req.season || null;
 }
 
-// JSON inside <script type="application/json">: escape "<" so the data can never close the tag.
-const LS = String.fromCharCode(0x2028);
-const PS = String.fromCharCode(0x2029);
-const jsonForScript = (v) => JSON.stringify(v).replace(/</g, '\\u003c').split(LS).join('\\u2028').split(PS).join('\\u2029');
+const { jsonForScript } = require('../lib/json-script');
 
 const posInt = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 
