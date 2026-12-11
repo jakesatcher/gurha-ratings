@@ -7,7 +7,8 @@ const { requireAuth, requireRater } = require('../middleware/auth');
 const { audit } = require('../lib/audit');
 const R = require('../lib/ratings');
 const roster = require('../lib/roster');
-const { levelForScore } = require('../lib/levels');
+const levels = require('../lib/levels');
+const { levelForScore } = levels;
 const TS = require('../lib/teamscore');
 const { toCsv } = require('../lib/csv');
 const { nameKey } = require('../lib/identity');
@@ -223,6 +224,62 @@ router.post('/teams/:id/add-player', requireRater, async (req, res) => {
   res.redirect(`/players/${player.id}/rate?back=${encodeURIComponent(`/teams/${team.id}`)}`);
 });
 
+// ---------- Players suggest a rating (approved by raters/admins under Reviews) ----------
+
+async function suggestable(req, res) {
+  if (!req.user.isPlayer) {
+    res.status(403).render('error', { title: 'Not available', message: 'Suggestions are for player accounts. Raters rate players directly.' });
+    return null;
+  }
+  const player = await ratablePlayer(req, res);
+  if (!player) return null;
+  if (player.added_by) {
+    res.status(404).render('error', { title: 'Not available', message: 'Ratings can\'t be suggested for a rater-added placeholder.' });
+    return null;
+  }
+  const existing = await db.one('SELECT id FROM ratings WHERE season_id = $1 AND player_id = $2 AND rater_id = $3', [req.season.id, player.id, req.user.id]);
+  const pending = await db.one(`SELECT id FROM rating_suggestions WHERE season_id = $1 AND player_id = $2 AND user_id = $3 AND status = 'pending'`, [req.season.id, player.id, req.user.id]);
+  if (existing || pending) {
+    req.flash('info', existing ? 'Your suggestion for this player was already approved this season.' : 'You already have a suggestion waiting for approval for this player.');
+    res.redirect(`/players/${player.id}`);
+    return null;
+  }
+  return player;
+}
+
+router.get('/players/:id/suggest', requireAuth, async (req, res) => {
+  const player = await suggestable(req, res);
+  if (!player) return;
+  res.render('players/suggest', { title: `Suggest a rating for ${player.first_name} ${player.last_name}`, player, categories: await R.getCategories(), values: {}, errors: [] });
+});
+
+router.post('/players/:id/suggest', requireAuth, async (req, res) => {
+  const player = await suggestable(req, res);
+  if (!player) return;
+  const categories = await R.getCategories();
+  const parsed = R.parseRatingForm(req.body, categories);
+  const comment = String(req.body.evidence || '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, 2000);
+  const errors = parsed.errors.map((e) => e.replace(/^[^:]+: /, ''));
+  if (comment.length < 10) errors.push('Say briefly why (at least 10 characters).');
+  if (parsed.scores.length !== 1) errors.push('Choose one level.');
+  if (errors.length) {
+    return res.status(422).render('players/suggest', { title: `Suggest a rating for ${player.first_name} ${player.last_name}`, player, categories, values: req.body, errors });
+  }
+  const s = parsed.scores[0];
+  try {
+    const row = await db.one(
+      `INSERT INTO rating_suggestions (season_id, player_id, user_id, grade, score, comment) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [req.season.id, player.id, req.user.id, s.grade, s.score, comment]
+    );
+    await audit(req.user.id, 'rating_suggested', 'player', player.id, { suggestion_id: row.id, grade: s.grade, season_id: req.season.id });
+  } catch (err) {
+    if (err.code !== '23505') throw err; // a pending suggestion already exists (double submit)
+  }
+  const grade = levels.gradeByKey(s.grade);
+  req.flash('success', `Thanks. Your suggestion (${grade ? grade.label : s.grade}) was sent to the raters for approval.`);
+  res.redirect(`/players/${player.id}`);
+});
+
 // ---------- Search / filtered list ----------
 
 router.get('/players', requireAuth, async (req, res) => {
@@ -277,6 +334,9 @@ router.get('/players/:id', requireAuth, async (req, res) => {
           [base.id]
         ))
     ),
+    mySuggestion: req.user.isPlayer && req.season
+      ? await db.one(`SELECT * FROM rating_suggestions WHERE season_id = $1 AND player_id = $2 AND user_id = $3 ORDER BY id DESC LIMIT 1`, [req.season.id, base.id, req.user.id])
+      : null,
     addedByName: base.added_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [base.added_by])) || {}).name : null,
     // Admins can match a rater-added player to the rostered player they really are.
     matchChoices: base.added_by && req.user.role === 'admin' && req.season

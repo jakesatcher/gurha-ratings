@@ -332,3 +332,101 @@ test('signed-in player pages have the same Appeal rating option, prefilled with 
   assert.ok(await h.db.one(`SELECT id FROM rating_contests WHERE message LIKE 'Logged-in appeal%'`));
   assert.match((await admin.get(sent.headers.location)).text, /appeal was sent/);
 });
+
+test('anyone can request a new rating, for a listed player or one who is not listed', async () => {
+  // Listed player, signed out
+  const visitor = anon();
+  const page = await visitor.get(`/player/${ids.Lemieux}`);
+  assert.match(page.text, new RegExp(`href="/request-rating\\?player=${ids.Lemieux}"`));
+  const form = await visitor.get(`/request-rating?player=${ids.Lemieux}`);
+  assert.match(form.text, /Lemieux/);
+  const csrf = h.csrfFrom(form.text);
+  const before = h.mailer.outbox.length;
+  const game = `${new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10)}T18:00`;
+  const ok = await visitor.post('/request-rating').type('form').send({ _csrf: csrf, player_id: String(ids.Lemieux), name: 'Mo Mom', email: 'mo@example.com', next_game: game, message: 'Never been rated.' });
+  assert.strictEqual(ok.headers.location, `/player/${ids.Lemieux}`);
+  const row = await h.db.one(`SELECT * FROM rating_requests WHERE email = 'mo@example.com'`);
+  assert.deepStrictEqual([row.player_id, row.status, row.message], [ids.Lemieux, 'open', 'Never been rated.']);
+  assert.ok(row.next_game_at);
+  const mail = h.mailer.outbox.slice(before).find((m) => /^Rating request: Mario Lemieux/.test(m.subject));
+  assert.strictEqual(mail.replyTo, 'mo@example.com');
+
+  // Not listed: from a search with no results
+  const none = await h.request(app).get('/?q=zzyzx');
+  assert.match(none.text, /href="\/request-rating\?name=zzyzx"/);
+  const f2 = await visitor.get('/request-rating?name=Zed%20Zyzx');
+  assert.match(f2.text, /name="player_name"[^>]*value="Zed Zyzx"/);
+  const bad = await visitor.post('/request-rating').type('form').send({ _csrf: csrf, player_name: '', name: 'A', email: 'nope' });
+  assert.strictEqual(bad.status, 422);
+  assert.match(bad.text, /Enter the player(&#39;|')s name[\s\S]*Enter your name[\s\S]*valid email/);
+  const xss = await visitor.post('/request-rating').type('form').send({ _csrf: csrf, player_name: '<script>alert(1)</script>', name: 'Al Ace', email: 'al@example.com' });
+  assert.strictEqual(xss.status, 422);
+  const okNew = await visitor.post('/request-rating').type('form').send({ _csrf: csrf, player_name: 'Zed Zyzx', team_text: 'Pond Hockey', jersey: '#44', name: 'Al Ace', email: 'al@example.com' });
+  assert.strictEqual(okNew.headers.location, '/');
+  const z = await h.db.one(`SELECT * FROM rating_requests WHERE player_name = 'Zed Zyzx'`);
+  assert.deepStrictEqual([z.player_id, z.team_text, z.jersey], [null, 'Pond Hockey', '44']);
+  // Honeypot
+  await visitor.post('/request-rating').type('form').send({ _csrf: csrf, player_name: 'Bot Bot', name: 'Bot', email: 'b@example.com', website: 'x' });
+  assert.strictEqual(await h.db.one(`SELECT id FROM rating_requests WHERE player_name = 'Bot Bot'`), null);
+
+  // Raters see and resolve requests; players can't
+  const rater = await h.login(app, 'pub-rater@test.com');
+  const list = await rater.get('/reviews/requests');
+  assert.match(list.text, /Rating requests \(2\)/);
+  assert.match(list.text, /Zed Zyzx <span class="tag tag-pending">not listed/);
+  assert.match(list.text, /Pond Hockey #44/);
+  await h.post(rater, `/reviews/requests/${z.id}`, { action: 'resolve', admin_note: 'Added and rated' }, '/reviews/requests');
+  assert.strictEqual((await h.db.one('SELECT status FROM rating_requests WHERE id = $1', [z.id])).status, 'resolved');
+  const viewer = await h.login(app, 'pub-viewer@test.com');
+  assert.strictEqual((await viewer.get('/reviews/requests')).status, 403);
+});
+
+test('players suggest a rating; a rater approves it into the ratings or rejects it', async () => {
+  await h.createUser({ email: 'sug-player@test.com', name: 'Sue Suggest', role: 'player' });
+  const player = await h.login(app, 'sug-player@test.com');
+  const page = (await player.get(`/players/${ids.Lemieux}`)).text;
+  assert.match(page, new RegExp(`href="/players/${ids.Lemieux}/suggest">Suggest a rating`));
+  const form = await player.get(`/players/${ids.Lemieux}/suggest`);
+  assert.match(form.text, /grade-scale/);
+  const S = `score_${(await h.db.one(`SELECT id FROM categories WHERE key = 'overall'`)).id}`;
+  // A reason is required; a made-up level is refused
+  assert.strictEqual((await h.post(player, `/players/${ids.Lemieux}/suggest`, { [S]: 'C2:H', evidence: 'short' }, `/players/${ids.Lemieux}/suggest`)).status, 422);
+  assert.strictEqual((await h.post(player, `/players/${ids.Lemieux}/suggest`, { [S]: 'Z9:H', evidence: 'A long enough reason here' }, `/players/${ids.Lemieux}/suggest`)).status, 422);
+  const sent = await h.post(player, `/players/${ids.Lemieux}/suggest`, { [S]: 'C2:H', evidence: 'Strong skater, good hands in every game I saw.' }, `/players/${ids.Lemieux}/suggest`);
+  assert.strictEqual(sent.headers.location, `/players/${ids.Lemieux}`);
+  assert.match((await player.get(sent.headers.location)).text, /Your suggestion \(C2 High\) is waiting for approval/);
+  // One pending suggestion per player
+  assert.strictEqual((await player.get(`/players/${ids.Lemieux}/suggest`)).headers.location, `/players/${ids.Lemieux}`);
+  // Raters and admins rate directly instead
+  const rater = await h.login(app, 'pub-rater@test.com');
+  assert.strictEqual((await rater.get(`/players/${ids.Lemieux}/suggest`)).status, 403);
+  assert.strictEqual((await player.get('/reviews/suggestions')).status, 403);
+
+  // Not counted until approved
+  const countRatings = async () => (await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE player_id = $1', [ids.Lemieux])).n;
+  const before = await countRatings();
+  const sug = await h.db.one(`SELECT * FROM rating_suggestions WHERE player_id = $1 AND status = 'pending'`, [ids.Lemieux]);
+  assert.deepStrictEqual([sug.grade, Number(sug.score)], ['C2:H', 9]);
+  const list = await rater.get('/reviews/suggestions');
+  assert.match(list.text, /Suggestions \(1\)/);
+  assert.match(list.text, /Suggests <span class="level[^"]*">C2<\/span>\s*High · 9\.00 points/);
+
+  await h.post(rater, `/reviews/suggestions/${sug.id}`, { action: 'approve', note: 'Matches what we saw' }, '/reviews/suggestions');
+  assert.strictEqual(await countRatings(), before + 1);
+  const r = await h.db.one(`SELECT r.source, r.rater_id, r.evidence, rs.grade FROM ratings r JOIN rating_scores rs ON rs.rating_id = r.id WHERE r.player_id = $1 AND r.source = 'suggestion'`, [ids.Lemieux]);
+  assert.deepStrictEqual([r.source, r.rater_id, r.grade], ['suggestion', sug.user_id, 'C2:H']);
+  assert.match((await rater.get(`/players/${ids.Lemieux}`)).text, /<span class="tag"[^>]*>suggested<\/span>/);
+  assert.match((await player.get(`/players/${ids.Lemieux}`)).text, /was approved and counts in the average/);
+  // Already decided
+  await h.post(rater, `/reviews/suggestions/${sug.id}`, { action: 'reject' }, '/reviews/suggestions');
+  assert.strictEqual((await h.db.one('SELECT status FROM rating_suggestions WHERE id = $1', [sug.id])).status, 'approved');
+
+  // A second player's suggestion gets rejected and isn't counted
+  await h.createUser({ email: 'sug2@test.com', name: 'Sam Second', role: 'player' });
+  const p2 = await h.login(app, 'sug2@test.com');
+  await h.post(p2, `/players/${ids.Lemieux}/suggest`, { [S]: 'A', evidence: 'Best player in the league for sure.' }, `/players/${ids.Lemieux}/suggest`);
+  const sug2 = await h.db.one(`SELECT id FROM rating_suggestions WHERE player_id = $1 AND status = 'pending'`, [ids.Lemieux]);
+  await h.post(rater, `/reviews/suggestions/${sug2.id}`, { action: 'reject', note: 'Not what we saw' }, '/reviews/suggestions');
+  assert.strictEqual(await countRatings(), before + 1);
+  assert.match((await p2.get(`/players/${ids.Lemieux}`)).text, /was not approved/);
+});

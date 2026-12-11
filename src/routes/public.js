@@ -212,6 +212,82 @@ router.post(['/player/:id/appeal', '/player/:id/contest'], contestLimiter, async
   res.redirect(req.user ? `/players/${player.id}` : `/player/${player.id}`);
 });
 
+// ---------- Request a new rating (anyone) ----------
+// For a listed player (?player=<id>) or someone not listed yet (name, team, number typed in).
+
+async function requestTarget(req) {
+  const id = Number(req.query.player || (req.body && req.body.player_id));
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const season = await publicSeason();
+  const row = season ? await db.one(`${PUBLIC_PLAYERS} AND p.id = $2`, [season.id, id]) : null;
+  return row ? { season, player: row } : null;
+}
+
+const renderRequest = (req, res, { target, values = {}, errors = [], status = 200 }) =>
+  res.status(status).render('public/request', { title: 'Request a rating', target, values, errors });
+
+router.get('/request-rating', searchLimiter, async (req, res) => {
+  const target = await requestTarget(req);
+  const values = req.user ? { name: req.user.name || '', email: req.user.email || '' } : {};
+  if (!target && req.query.name) values.player_name = cleanText(req.query.name, 100);
+  renderRequest(req, res, { target, values });
+});
+
+router.post('/request-rating', contestLimiter, async (req, res) => {
+  const target = await requestTarget(req);
+  const values = {
+    player_name: cleanText(req.body.player_name, 100),
+    team_text: cleanText(req.body.team_text, 100),
+    jersey: cleanText(req.body.jersey, 10).replace(/^#/, ''),
+    name: cleanText(req.body.name, 100),
+    email: cleanText(req.body.email, 200).toLowerCase(),
+    next_game: cleanText(req.body.next_game, 40),
+    message: cleanText(req.body.message, 2000, { multiline: true }),
+  };
+  const done = () => {
+    req.flash('success', 'Thanks. Your rating request was sent to the GURHA rating committee.');
+    return res.redirect(target ? (req.user ? `/players/${target.player.id}` : `/player/${target.player.id}`) : '/');
+  };
+  if (cleanText(req.body.website, 200)) return done(); // honeypot
+  const errors = [];
+  if (!target && values.player_name.length < 3) errors.push("Enter the player's name.");
+  if (values.jersey && !/^[0-9A-Za-z]{1,5}$/.test(values.jersey)) errors.push('The number can only contain letters and digits.');
+  if (values.name.length < 2) errors.push('Enter your name.');
+  if (!mailer.SAFE_ADDRESS.test(values.email)) errors.push('Enter a valid email address so the committee can reply.');
+  let nextGameAt = null;
+  if (values.next_game) {
+    nextGameAt = parseLocalDateTime(values.next_game);
+    if (!nextGameAt) errors.push('Enter the next game as a date and time, or leave it blank.');
+    else if (nextGameAt.getTime() < Date.now() - 60 * 60 * 1000) errors.push('The next game date and time is in the past.');
+    else if (nextGameAt.getTime() > Date.now() + 366 * 24 * 60 * 60 * 1000) errors.push('The next game must be within the next year.');
+  }
+  if (/<\s*\/?\s*(script|iframe|object|embed|style|link|meta|svg)\b|javascript:/i.test(`${values.player_name} ${values.team_text} ${values.name} ${values.message}`)) {
+    errors.push('Please remove the HTML or code from your request.');
+  }
+  if (errors.length) return renderRequest(req, res, { target, values, errors, status: 422 });
+
+  const season = target ? target.season : await publicSeason();
+  const row = await db.one(
+    `INSERT INTO rating_requests (player_id, season_id, player_name, team_text, jersey, name, email, user_id, next_game_at, message)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    [target ? target.player.id : null, season ? season.id : null, target ? null : values.player_name, target ? null : values.team_text || null,
+      target ? null : values.jersey || null, values.name, values.email, req.user ? req.user.id : null, nextGameAt, values.message || null]
+  );
+  await audit(req.user ? req.user.id : null, 'rating_requested', target ? 'player' : 'rating_request', target ? target.player.id : row.id, { request_id: row.id, from: values.name });
+
+  const playerName = target ? `${target.player.first_name} ${target.player.last_name}` : values.player_name;
+  const teams = target ? target.player.teams.map((t) => t.team).join(', ') : [values.team_text, values.jersey ? `#${values.jersey}` : ''].filter(Boolean).join(' ');
+  const admins = await db.many(`SELECT id, email FROM users WHERE role = 'admin' AND status = 'approved' AND can_login AND notify_access_requests AND email IS NOT NULL`);
+  const { n: openCount } = await db.one(`SELECT count(*)::int AS n FROM rating_requests WHERE status = 'open'`);
+  for (const a of admins) {
+    mailer.sendQuietly({
+      to: a.email, userId: a.id, replyTo: values.email,
+      ...emails.ratingRequested({ playerName, listed: Boolean(target), teams, name: values.name, email: values.email, nextGame: nextGameAt ? formatDateTime(nextGameAt) : null, message: values.message, reviewUrl: `${config.appUrl}/reviews/requests`, openCount }),
+    });
+  }
+  return done();
+});
+
 module.exports = router;
 module.exports.cleanText = cleanText;
 module.exports.likeLiteral = likeLiteral;

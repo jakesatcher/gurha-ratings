@@ -20,6 +20,17 @@ const backTo = (req, entry) => (req.body.return_to === 'list' ? '/reviews/third'
 
 router.get('/reviews', (req, res) => res.redirect('/reviews/appeals'));
 
+// Counts for the Reviews tabs.
+router.use('/reviews', async (req, res, next) => {
+  if (req.method !== 'GET') return next();
+  res.locals.reviewCounts = await db.one(
+    `SELECT (SELECT count(*) FROM rating_contests WHERE status = 'open')::int AS appeals,
+            (SELECT count(*) FROM rating_requests WHERE status = 'open')::int AS requests,
+            (SELECT count(*) FROM rating_suggestions WHERE status = 'pending')::int AS suggestions`
+  );
+  next();
+});
+
 // ---------- Rating appeals (and reevaluation requests) from the public ----------
 
 router.get('/reviews/appeals', async (req, res) => {
@@ -155,6 +166,112 @@ router.post('/reviews/players/:id/third-review', async (req, res) => {
   await audit(req.user.id, 'third_review_closed', 'player', entry.id, { season_id: req.season.id, spread: summary.levelSpread, note });
   req.flash('success', `Third review closed for ${entry.first_name} ${entry.last_name}. It will reopen if the ratings change.`);
   res.redirect(backTo(req, entry));
+});
+
+// ---------- Rating requests ----------
+
+router.get('/reviews/requests', async (req, res) => {
+  const show = req.query.show === 'all' ? 'all' : 'open';
+  const requests = await db.many(
+    `SELECT q.*, p.first_name, p.last_name, s.name AS season_name, u.name AS resolved_by_name,
+            (SELECT string_agg(t.name || coalesce(' #' || tr.jersey_number, ''), ', ' ORDER BY tr.is_sub, t.name)
+               FROM season_players sp JOIN team_rosters tr ON tr.season_player_id = sp.id JOIN teams t ON t.id = tr.team_id
+              WHERE sp.player_id = q.player_id AND sp.season_id = q.season_id) AS teams
+       FROM rating_requests q
+       LEFT JOIN players p ON p.id = q.player_id
+       LEFT JOIN seasons s ON s.id = q.season_id
+       LEFT JOIN users u ON u.id = q.resolved_by
+      ${show === 'open' ? "WHERE q.status = 'open'" : ''}
+      ORDER BY (q.status = 'open') DESC, q.next_game_at ASC NULLS LAST, q.created_at DESC
+      LIMIT 200`
+  );
+  res.render('reviews/requests', { title: 'Rating requests', requests, show, formatDateTime });
+});
+
+router.post('/reviews/requests/:id', async (req, res) => {
+  const q = await db.one('SELECT * FROM rating_requests WHERE id = $1', [id(req)]);
+  if (!q) return res.redirect('/reviews/requests');
+  const resolve = req.body.action !== 'reopen';
+  const note = String(req.body.admin_note || '').trim().slice(0, 2000) || null;
+  if (resolve) {
+    await db.query(`UPDATE rating_requests SET status = 'resolved', admin_note = $1, resolved_by = $2, resolved_at = now() WHERE id = $3`, [note, req.user.id, q.id]);
+  } else {
+    await db.query(`UPDATE rating_requests SET status = 'open', resolved_by = NULL, resolved_at = NULL WHERE id = $1`, [q.id]);
+  }
+  await audit(req.user.id, resolve ? 'rating_request_resolved' : 'rating_request_reopened', 'rating_request', q.id, { note });
+  req.flash('success', resolve ? 'Request marked resolved.' : 'Request reopened.');
+  res.redirect(req.body.return_show === 'all' ? '/reviews/requests?show=all' : '/reviews/requests');
+});
+
+// ---------- Rating suggestions from players ----------
+
+router.get('/reviews/suggestions', async (req, res) => {
+  const show = req.query.show === 'all' ? 'all' : 'pending';
+  const suggestions = await db.many(
+    `SELECT x.*, p.first_name, p.last_name, s.name AS season_name, u.name AS user_name, u.email AS user_email, d.name AS decided_by_name,
+            (SELECT string_agg(t.name || coalesce(' #' || tr.jersey_number, ''), ', ' ORDER BY tr.is_sub, t.name)
+               FROM season_players sp JOIN team_rosters tr ON tr.season_player_id = sp.id JOIN teams t ON t.id = tr.team_id
+              WHERE sp.player_id = x.player_id AND sp.season_id = x.season_id) AS teams
+       FROM rating_suggestions x
+       JOIN players p ON p.id = x.player_id
+       JOIN seasons s ON s.id = x.season_id
+       JOIN users u ON u.id = x.user_id
+       LEFT JOIN users d ON d.id = x.decided_by
+      ${show === 'pending' ? "WHERE x.status = 'pending'" : ''}
+      ORDER BY (x.status = 'pending') DESC, x.created_at DESC
+      LIMIT 200`
+  );
+  // Each player's current average, to compare with the suggestion.
+  const current = new Map();
+  for (const sid of new Set(suggestions.map((x) => x.season_id))) {
+    const ids = suggestions.filter((x) => x.season_id === sid).map((x) => x.player_id);
+    const rows = await roster.searchRoster(sid, { includeInactive: true });
+    const summaries = await R.summariesForPlayers(rows.filter((r) => ids.includes(r.id)), sid);
+    for (const [pid, sum] of summaries) current.set(`${sid}:${pid}`, sum);
+  }
+  res.render('reviews/suggestions', { title: 'Rating suggestions', suggestions, show, current });
+});
+
+router.post('/reviews/suggestions/:id', async (req, res) => {
+  const x = await db.one(`SELECT * FROM rating_suggestions WHERE id = $1`, [id(req)]);
+  const back = req.body.return_show === 'all' ? '/reviews/suggestions?show=all' : '/reviews/suggestions';
+  if (!x) return res.redirect(back);
+  if (x.status !== 'pending') {
+    req.flash('info', 'That suggestion was already decided.');
+    return res.redirect(back);
+  }
+  const note = String(req.body.note || '').trim().slice(0, 1000) || null;
+  if (req.body.action === 'reject') {
+    await db.query(`UPDATE rating_suggestions SET status = 'rejected', decided_by = $1, decided_at = now(), decision_note = $2 WHERE id = $3`, [req.user.id, note, x.id]);
+    await audit(req.user.id, 'rating_suggestion_rejected', 'player', x.player_id, { suggestion_id: x.id, note });
+    req.flash('success', 'Suggestion rejected.');
+    return res.redirect(back);
+  }
+  // Approve: the suggestion becomes a rating credited to the player who made it.
+  const categories = await R.getCategories();
+  const body = { evidence: x.comment };
+  for (const c of categories) body[`score_${c.id}`] = x.grade;
+  const parsed = R.parseRatingForm(body, categories);
+  if (parsed.errors.length) {
+    req.flash('error', `This suggestion can't be approved: ${parsed.errors.join(' ')}`);
+    return res.redirect(back);
+  }
+  try {
+    await db.tx(async (c) => {
+      const ratingId = await R.createRating(c, x.season_id, x.player_id, x.user_id, parsed.data, parsed.scores);
+      await c.query(`UPDATE ratings SET source = 'suggestion' WHERE id = $1`, [ratingId]);
+      await c.query(`UPDATE rating_suggestions SET status = 'approved', decided_by = $1, decided_at = now(), decision_note = $2, rating_id = $3 WHERE id = $4`, [req.user.id, note, ratingId, x.id]);
+      await audit(req.user.id, 'rating_suggestion_approved', 'player', x.player_id, { suggestion_id: x.id, rating_id: ratingId, grade: x.grade }, c);
+    });
+  } catch (err) {
+    if (err.code === '23505') {
+      req.flash('error', 'This player already has a rating from that person this season, so the suggestion can\'t be added. Reject it, or delete the old rating first.');
+      return res.redirect(back);
+    }
+    throw err;
+  }
+  req.flash('success', 'Suggestion approved and added to the player\'s ratings.');
+  res.redirect(back);
 });
 
 module.exports = router;

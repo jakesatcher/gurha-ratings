@@ -163,6 +163,26 @@ function appealReply({ name, playerName, body, appealMessage, appealDate, adminN
   };
 }
 
+// A new-rating request from the public or a player.
+function ratingRequested({ playerName, listed, teams, name, email, nextGame, message, reviewUrl, openCount }) {
+  return {
+    kind: 'rating_request',
+    subject: `Rating request: ${playerName}`,
+    text: `${name} (${email}) is asking for a new rating for ${playerName}${teams ? ` (${teams})` : ''}${listed ? '' : ' (not listed yet)'}.${nextGame ? `\nNext game: ${nextGame}.` : ''}${message ? `\n\n"${message}"` : ''}\n\n${openCount} open request(s). Review: ${reviewUrl}\nReply to this email to answer ${name}.`,
+    html: layout({
+      preheader: `${name} is asking for a rating for ${playerName}.`,
+      heading: 'Rating request',
+      body:
+        p(`<strong>${esc(name)}</strong> (${esc(email)}) is asking for a new rating for <strong>${esc(playerName)}</strong>${teams ? ` (${esc(teams)})` : ''}${listed ? '' : ' <em>(not listed yet)</em>'}.`) +
+        (nextGame ? p(`Next game: <strong>${esc(nextGame)}</strong>`) : '') +
+        (message ? `<blockquote style="margin:0 0 14px;padding:10px 14px;background:#f1f5f9;border-left:4px solid ${NAVY};border-radius:6px;white-space:pre-wrap">${esc(message)}</blockquote>` : '') +
+        p(`${openCount} open request${openCount === 1 ? '' : 's'}. Reply to this email to answer ${esc(name)}.`) +
+        button(reviewUrl, 'Review requests'),
+      footer: `You get these because you're a GURHA Ratings admin. Turn them off on <a href="${config.appUrl}/account" style="color:#64748b">your account page</a>.`,
+    }),
+  };
+}
+
 // ---------- Player accounts ----------
 
 function verifyEmail({ name, link, hours }) {
@@ -252,4 +272,4 @@ function test({ name }) {
   };
 }
 
-module.exports = { layout, ratingContest, appealReply, verifyEmail, captainAssigned, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };
+module.exports = { layout, ratingContest, ratingRequested, appealReply, verifyEmail, captainAssigned, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };

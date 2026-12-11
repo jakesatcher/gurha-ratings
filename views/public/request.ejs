@@ -1,0 +1,38 @@
+<%- include('../partials/head') %>
+<% const back = target ? (currentUser ? `/players/${target.player.id}` : `/player/${target.player.id}`) : '/'; %>
+<p class="crumbs"><a href="<%= back %>">← <%= target ? `${target.player.first_name} ${target.player.last_name}` : 'Player search' %></a></p>
+<section class="card">
+  <h1>Request a rating</h1>
+  <% if (target) { %>
+    <p><strong><%= target.player.first_name %> <%= target.player.last_name %></strong> · <%- include('_teams', { teams: target.player.teams }) %> · <%- include('_rating', { r: target.player.rating }) %></p>
+    <p class="muted small">Ask the rating committee to rate this player (again). Tell them when the player's next game is so someone can watch.</p>
+  <% } else { %>
+    <p class="muted small">For a player who isn't listed yet, or hasn't been rated. Tell the committee who the player is and when their next game is.</p>
+  <% } %>
+  <%- include('../partials/errors') %>
+  <form method="post" action="/request-rating" class="stack" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (target) { %><input type="hidden" name="player_id" value="<%= target.player.id %>"><% } %>
+    <div class="hp-field" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <% if (!target) { %>
+      <fieldset class="reeval-box">
+        <legend>The player</legend>
+        <div class="grid-2">
+          <label>Player's name <input name="player_name" maxlength="100" required value="<%= values.player_name || '' %>"></label>
+          <label>Team <small class="muted">(if known)</small> <input name="team_text" maxlength="100" value="<%= values.team_text || '' %>"></label>
+          <label>Number <small class="muted">(if known)</small> <input name="jersey" maxlength="5" inputmode="numeric" value="<%= values.jersey || '' %>"></label>
+        </div>
+      </fieldset>
+    <% } %>
+    <div class="grid-2">
+      <label>Your name <input name="name" maxlength="100" required autocomplete="name" value="<%= values.name || '' %>"></label>
+      <label>Your email <input name="email" type="email" maxlength="200" required autocomplete="email" value="<%= values.email || '' %>"></label>
+    </div>
+    <label>Date and time of the player's next game <small class="muted">(optional; league time, <%= tz.replace(/_/g, ' ') %>)</small>
+      <input type="datetime-local" name="next_game" value="<%= values.next_game || '' %>" step="300"></label>
+    <label>Anything the committee should know <small class="muted">(optional)</small>
+      <textarea name="message" rows="4" maxlength="2000"><%= values.message || '' %></textarea></label>
+    <button class="btn btn-primary" type="submit">Send request</button>
+  </form>
+</section>
+<%- include('../partials/foot') %>

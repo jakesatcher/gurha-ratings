@@ -1,0 +1,18 @@
+<%- include('../partials/head') %>
+<p class="crumbs"><a href="/players/<%= player.id %>">← <%= player.first_name %> <%= player.last_name %></a></p>
+<section class="card">
+  <h1>Suggest a rating</h1>
+  <p><strong><%= player.first_name %> <%= player.last_name %></strong> · <%= season.name %></p>
+  <p class="muted small">Pick the level you think <%= player.first_name %> shows, then Low, Medium or High within it, and say why. A rater or admin reviews every suggestion; once approved, it's added to <%= player.first_name %>'s ratings and counts in the average. <a href="/how-it-works#scale">How the scale works</a></p>
+  <%- include('../partials/errors') %>
+  <form method="post" action="/players/<%= player.id %>/suggest" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% categories.forEach(function (c) { %>
+      <%- include('../partials/grade-scale', { name: `score_${c.id}`, cur: String(values[`score_${c.id}`] || ''), label: `${c.name} level`, required: true }) %>
+    <% }) %>
+    <label>Why? <small class="muted">(required: what you've seen in games)</small>
+      <textarea name="evidence" rows="4" maxlength="2000" required><%= values.evidence || '' %></textarea></label>
+    <button class="btn btn-primary" type="submit">Send suggestion</button>
+  </form>
+</section>
+<%- include('../partials/foot') %>

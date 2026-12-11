@@ -1,4 +1,7 @@
+<% const rc = locals.reviewCounts || {}; %>
 <nav class="subnav" aria-label="Reviews">
-  <a href="/reviews/appeals" class="<%= path.startsWith('/reviews/appeals') ? 'active' : '' %>">Appeals</a>
+  <a href="/reviews/appeals" class="<%= path.startsWith('/reviews/appeals') ? 'active' : '' %>">Appeals<%= rc.appeals ? ` (${rc.appeals})` : '' %></a>
+  <a href="/reviews/requests" class="<%= path.startsWith('/reviews/requests') ? 'active' : '' %>">Rating requests<%= rc.requests ? ` (${rc.requests})` : '' %></a>
+  <a href="/reviews/suggestions" class="<%= path.startsWith('/reviews/suggestions') ? 'active' : '' %>">Suggestions<%= rc.suggestions ? ` (${rc.suggestions})` : '' %></a>
   <a href="/reviews/third" class="<%= path.startsWith('/reviews/third') ? 'active' : '' %>">3rd reviews</a>
 </nav>

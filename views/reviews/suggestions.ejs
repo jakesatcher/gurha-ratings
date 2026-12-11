@@ -1,0 +1,32 @@
+<%- include('../partials/head') %>
+<h1>Reviews</h1>
+<%- include('_nav') %>
+<p class="muted">Ratings suggested by players. Approving one adds it to the player's ratings (credited to the person who suggested it) so it counts in their average.</p>
+<p class="actions">
+  <a class="btn btn-small <%= show === 'pending' ? 'btn-primary' : '' %>" href="/reviews/suggestions">Pending</a>
+  <a class="btn btn-small <%= show === 'all' ? 'btn-primary' : '' %>" href="/reviews/suggestions?show=all">All</a>
+</p>
+<% if (!suggestions.length) { %><div class="card"><p class="muted"><%= show === 'all' ? 'No suggestions yet.' : 'No suggestions waiting.' %></p></div><% } %>
+<% suggestions.forEach(function (x) { const g = levels.gradeByKey(x.grade); const cur = current.get(`${x.season_id}:${x.player_id}`); %>
+  <section class="card contest" id="suggestion-<%= x.id %>">
+    <div class="page-head">
+      <h2><a href="/players/<%= x.player_id %>"><%= x.first_name %> <%= x.last_name %></a></h2>
+      <span class="tag <%= x.status === 'pending' ? 'tag-pending' : x.status === 'approved' ? 'tag-approved' : 'tag-rejected' %>"><%= x.status %></span>
+    </div>
+    <p class="small muted"><%= x.teams || 'No team' %> · <%= x.season_name %> · suggested by <strong><%= x.user_name %></strong> (<%= x.user_email %>) on <%= fmtDate(x.created_at) %></p>
+    <p class="grade-tag">Suggests <%- include('../partials/level', { level: g ? g.level : null }) %> <%= g && g.step ? levels.STEP_NAMES[g.step] : '' %> · <%= fmt(x.score) %> points
+      <span class="small muted">· current average <%= cur && cur.count ? `${fmt(cur.avgOverall)} (${cur.count} rating${cur.count === 1 ? '' : 's'})` : 'none yet' %></span></p>
+    <% if (x.comment) { %><blockquote class="contest-message"><%= x.comment %></blockquote><% } %>
+    <% if (x.status === 'pending') { %>
+      <form method="post" action="/reviews/suggestions/<%= x.id %>" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="return_show" value="<%= show %>">
+        <input name="note" maxlength="1000" placeholder="Note (optional)" aria-label="Decision note">
+        <button class="btn btn-small btn-primary" type="submit" name="action" value="approve">Approve</button>
+        <button class="btn btn-small" type="submit" name="action" value="reject">Reject</button>
+      </form>
+    <% } else { %>
+      <p class="small"><%= x.status === 'approved' ? 'Approved' : 'Rejected' %><%= x.decided_by_name ? ` by ${x.decided_by_name}` : '' %> on <%= fmtDate(x.decided_at) %><%= x.decision_note ? `: ${x.decision_note}` : '.' %></p>
+    <% } %>
+  </section>
+<% }) %>
+<%- include('../partials/foot') %>

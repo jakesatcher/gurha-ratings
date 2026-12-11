@@ -6,6 +6,17 @@ Approved raters search for players and score them using the official **GURHA Pla
 
 ## Features
 
+### Roles (December 2026)
+
+- **Admin** and **Rater**: unchanged. Rater access is requested on the sign-up page and approved by an admin; both use two-step verification.
+- **Player** (replaces Viewer; existing viewers were converted): anyone can sign up for a player account. It works as soon as the person clicks the confirmation link emailed to them (single use, 48 hours), with no admin approval and no two-step verification. Players can see everything read-only, suggest ratings, appeal and request ratings.
+- **Captain**: a player made captain of one team by a rater or admin (team page → *Team captain*, by the player's account email). Captains can add players to their team and edit those players' names and numbers (never ratings), and use two-step verification. Removing a captain makes them a player again.
+
+### Rating requests and suggestions
+
+- **Request a new rating** (anyone, signed in or not): from a player's page, or for someone not listed yet (link under the search results). Optional next-game date/time and message. Handled under **Reviews → Rating requests** (resolve with a note); admins with alerts on are emailed.
+- **Suggest a rating** (player accounts): pick a level and Low/Medium/High for a player with a reason; one pending suggestion per player at a time. Raters and admins approve or reject under **Reviews → Suggestions**. An approved suggestion becomes a rating credited to the player who suggested it (tagged *suggested*) and counts in the average.
+
 ### Public player lookup (no sign-in)
 
 - The home page (`/`) is a public **name search** for the current season. Results and each public player page (`/player/<id>`) show **only** the player's name, teams, jersey numbers and rating (level and average points). No rating counts, raters, comments, scale, dates of birth, emails or notes. Inactive players and rater-added placeholders aren't listed. Signed-in users still go straight to the full app.
@@ -45,7 +56,7 @@ People choose **Rater** or **Viewer** when they request access. The admin alert 
   > You already rated this player. If you feel this is an error, or would like to change your rating, please contact an Admin
 - View submitted ratings and averages. Other raters show as "Rater 1", "Rater 2" by default.
 - **Export** (Teams tab: *Export all*, *Export league*, or *Export CSV* on a team summary): League, Team, Player, Number, Rating (average points) and Level, one row per team spot, ordered league → team → jersey. **Download CSV** opens in Excel/Sheets; the export page itself prints as a clean table grouped by team.
-- **Teams tab**: pick a league, then a team, to see its printable *Team Player Rating & Division Summary*. Each team has a **Score**: the sum of its regular players' final ratings (subs don't count; unrated players count 0). Admins set each league's **allowance per team** for the season on the league page; the **cap** teams are measured against is the allowance × 1.36 (≈ 15 ÷ 11, converting the old 0–11 points to the 0–15 scale), e.g. allowance 40 → cap 54.40. The Score is **green** at or under the cap, **yellow** up to 5 over, **orange** over 5 and up to 10 over, and **red** more than 10 over; with no allowance set it's grey. The multiplier is `CAP_MULTIPLIER` in `src/lib/teamscore.js`.
+- **Teams tab**: pick a league, then a team, to see its printable *Team Player Rating & Division Summary*. Each team shows its **Score** (the sum of its regular players' final ratings; subs don't count, unrated players count 0) and its **average points per rated player**. Each league's **cap** is **17 × the middle points of its level** (D2 34, D1 85, C2 136, C1/B2 187, B1/A2 238, A 340), worked out from the league's name (`C1B2`, `C1/B2`; old names like `D3`/`D1C2` map to their new levels); admins can override it per league and season. The Score is **green** at or under the cap, **yellow** up to 5 over, **orange** over 5 and up to 10 over, and **red** more than 10 over; leagues whose names aren't levels have no cap.
 
 **Admins**
 - Approve or reject access requests (by email notification and on the Users page). Promote users to admin, disable accounts, reset a user's two-step verification.
@@ -63,17 +74,17 @@ Raters give each player one overall rating: a level, then **Low / Medium / High*
 | Level | Low | Mid | High |
 |---|---|---|---|
 | BEG (Beginner) | 0 | | |
-| D2 *(was D3)* | 1 | 1.5 | 2 |
-| D1 *(was D2)* | 3 | 4 | 5 |
-| C2 *(was D1/C2)* | 6 | 7 | 8 |
-| C1/B2 | 9 | 10 | 11 |
-| B1/A2 | 12 | 13 | 14 |
-| A | 15 | | |
+| D2 *(was D3)* | 1 | 2 | 3 |
+| D1 *(was D2)* | 4 | 5 | 6 |
+| C2 *(was D1/C2)* | 7 | 8 | 9 |
+| C1/B2 | 10 | 11 | 12 |
+| B1/A2 | 13 | 14 | 15 |
+| A | 20 | | |
 
-**Level names changed in December 2026** (points and meaning unchanged): D3 → D2, D2 → D1, D1/C2 → C2; C1/B2, B1/A2, A and BEG stay. A one-time update renamed every stored rating, admin level override and appeal.
+**Points changed in December 2026**: every existing rating was rescored from the level and step it records (e.g. C2 Medium 7 → 8, A 15 → 20); `rescore_2026_12` keeps each rated player's average and level before and after, and How it works explains the change. **Level names changed earlier that month** (points and meaning unchanged): D3 → D2, D2 → D1, D1/C2 → C2; C1/B2, B1/A2, A and BEG stay. A one-time update renamed every stored rating, admin level override and appeal.
 
-- **Rating** = the points for the chosen level and step (0–15).
-- **Calculated level**: round the average to the nearest whole point using standard rounding (.5 and up rounds up, so 2.4 → 2 = D2 and 2.5 → 3 = D1), then take the level that point value belongs to (0 BEG, 1–2 D2, 3–5 D1, 6–8 C2, 9–11 C1/B2, 12–14 B1/A2, 15 A). Displayed scores are rounded to 2 decimals the same way.
+- **Rating** = the points for the chosen level and step (0–20).
+- **Calculated level**: round the average to the nearest whole point using standard rounding (.5 and up rounds up), then take the level that point value belongs to (0 BEG, 1–3 D2, 4–6 D1, 7–9 C2, 10–12 C1/B2, 13–17 B1/A2, 18–20 A). Displayed scores are rounded to 2 decimals the same way.
 - **Player final rating** (per season) = the average of all raters' points that season. The player's level comes from that average, unless an admin set an override for that season.
 - **3rd review flag**: raters' calculated levels for the player differ by ≥ 2 levels. After looking into it, a rater or admin can **close the review** from the player page (with an optional note) when no changes are needed; the flag then disappears from lists, team summaries and the dashboard for that season. It reopens by itself if the counted ratings change (a new rating, an edit, a disqualification or deletion), and raters or admins can reopen it by hand (also from **Reviews → 3rd reviews**).
 - Ratings made on the old 0–11 scale are still shown (tagged "old 0–11 scale") but don't count toward any average. An admin can edit one to re-score it on the new scale, or delete it so the rater can rate again.

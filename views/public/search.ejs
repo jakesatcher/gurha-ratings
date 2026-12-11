@@ -13,7 +13,7 @@
   <p class="muted">Type at least 2 letters.</p>
 <% } else if (results) { %>
   <% if (!results.length) { %>
-    <div class="card"><p>No players found for “<%= q %>”.</p></div>
+    <div class="card"><p>No players found for “<%= q %>”.</p><p><a href="/request-rating?name=<%= encodeURIComponent(q) %>">Request a rating for a player who isn't listed</a></p></div>
   <% } else { %>
     <p class="small muted">Results for “<%= q %>”</p>
     <ul class="player-list public-list">
@@ -29,6 +29,7 @@
         </li>
       <% }) %>
     </ul>
+    <p class="small"><a href="/request-rating">Can't find the player? Request a rating</a></p>
     <% if (results.length === 50) { %><p class="small muted">Showing the first 50 matches. Type more of the name to narrow it down.</p><% } %>
   <% } %>
 <% } %>
