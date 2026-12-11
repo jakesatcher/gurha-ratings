@@ -2,7 +2,7 @@
 
 Player rating system for GURHA Recreational Hockey, at **https://robertmagnusmissesthe.net**.
 
-Approved raters search for players and score them using the official **GURHA Player Rating Form**. The app averages every rater's scores into a weighted overall score (0–15) and a GURHA level (BEG → A).
+Approved raters search for players and score them using the official **GURHA Player Rating Form**. The app averages every rater's scores into an overall score (0–20) and a GURHA level (BEG → A).
 
 ## Features
 
