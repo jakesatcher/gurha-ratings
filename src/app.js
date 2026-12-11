@@ -98,6 +98,7 @@ function createApp() {
     res.locals.path = req.path;
     res.locals.url = req.originalUrl;
     res.locals.levels = levels;
+    res.locals.rosterSize = require('./lib/teamscore').ROSTER_SIZE;
     res.locals.title = null;
     res.locals.tz = config.timeZone;
     res.locals.ads = ads;

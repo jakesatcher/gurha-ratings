@@ -694,3 +694,10 @@ html { scroll-padding-top: 1rem; }
 .review-row:first-of-type { border-top: 0; }
 .review-row .review-close { margin: 0; flex: 1 1 22rem; max-width: 30rem; }
 .team-avg { display: inline-flex; align-items: center; gap: .35rem; }
+.team-avg-pill { background: var(--brand); color: #fff; }
+@media (prefers-color-scheme: dark) { .team-avg-pill { background: #1e3a6b; } }
+/* Score and Avg / player side by side at the foot of each team card */
+.team-figures { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-top: .35rem; }
+.team-figures .team-score { font-size: 1.15rem; padding: .3rem .85rem; }
+.export-table tr.export-total td { font-weight: 700; background: var(--surface-2); }
+.export-table tr.export-total td:nth-child(1), .export-table tr.export-total td:nth-child(2) { background: transparent; }

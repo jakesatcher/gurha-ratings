@@ -1,0 +1,8 @@
+<%# Average points per rated regular player, shown like the Score pill. Locals: s = { avgPerPlayer, cap, rated }, big (optional) %>
+<% const per = s.cap !== null && s.cap !== undefined ? s.cap / rosterSize : null; %>
+<span class="team-avg">
+  <span class="team-score team-avg-pill<%= locals.big ? ' team-score-big' : '' %>" title="Average points per rated regular player<%= per !== null ? ` (the cap works out to ${fmt(per)} per player)` : '' %>">
+    <span class="ts-label">Avg / player</span> <strong><%= s.avgPerPlayer === null ? '—' : fmt(s.avgPerPlayer) %></strong><% if (per !== null) { %><span class="ts-cap"> / <%= fmt(per) %></span><% } %>
+  </span>
+  <% if (s.avgPerPlayer !== null) { %><%- include('level', { level: levels.levelForScore(s.avgPerPlayer), big: locals.big }) %><% } %>
+</span>

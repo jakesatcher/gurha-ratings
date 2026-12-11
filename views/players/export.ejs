@@ -2,7 +2,7 @@
 <div class="page-head no-print">
   <div>
     <h1>Ratings export</h1>
-    <p class="muted page-sub"><%= season.name %> · <%= scope %> · <%= rows.length %> players</p>
+    <p class="muted page-sub"><%= season.name %> · <%= scope %> · <%= rows.filter(function (r) { return !r.summary; }).length %> players</p>
   </div>
   <div class="actions">
     <a class="btn btn-primary" href="<%= csvHref %>">Download CSV</a>
@@ -20,7 +20,7 @@
     <thead><tr><th>League</th><th>Team</th><th>Player</th><th class="num">Number</th><th class="num">Rating</th><th>Level</th></tr></thead>
     <tbody>
       <% let prevTeam = null; rows.forEach(function (r) { const newTeam = `${r.league}|${r.team}` !== prevTeam; prevTeam = `${r.league}|${r.team}`; %>
-        <tr class="<%= newTeam ? 'team-start' : '' %>">
+        <tr class="<%= newTeam ? 'team-start' : '' %><%= r.summary ? ' export-total' : '' %>">
           <td><%= newTeam ? r.league : '' %></td>
           <td><%= newTeam ? r.team : '' %></td>
           <td><%= r.player %></td>
@@ -31,7 +31,7 @@
       <% }) %>
     </tbody>
   </table>
-  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Level set by an admin. — not rated yet.</p>
+  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Level set by an admin. — not rated yet. Team points total is the sum of the regular players' ratings (subs don't count; unrated players count 0); average per player is over rated regular players.</p>
   <% } %>
 </section>
 <%- include('../partials/foot') %>

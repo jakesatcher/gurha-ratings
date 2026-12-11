@@ -740,7 +740,7 @@ test('Teams tab: league → team summary with a Score and average per player, co
   const league = await admin.get('/reports/leagues/Cap%20League');
   assert.match(league.text, /href="\/reports\/teams\?team=\d+"/);
   assert.match(league.text, /team-score score-none[\s\S]*?25\.00/);
-  assert.match(league.text, /Avg per player <strong>12\.50<\/strong>/);
+  assert.match(league.text, /team-figures[\s\S]*?Avg \/ player<\/span> <strong>12\.50<\/strong>/, 'avg sits with the Score');
 
   const setCap = async (v) => h.post(admin, '/admin/league-caps', { division: 'Cap League', max_points: v }, '/reports/leagues/Cap%20League');
   const statusAt = async () => /team-score score-(\w+) team-score-big/.exec((await admin.get(`/reports/teams?team=${caps.id}`)).text)[1];
@@ -757,7 +757,7 @@ test('Teams tab: league → team summary with a Score and average per player, co
   const summary = await admin.get(`/reports/teams?team=${caps.id}`);
   assert.match(summary.text, /<strong>25\.00<\/strong><span class="ts-cap"> \/ 12\.00/);
   assert.match(summary.text, /13\.00 points over the 12\.00 cap/);
-  assert.match(summary.text, /Avg per player <strong>12\.50<\/strong>/);
+  assert.match(summary.text, /Avg \/ player<\/span> <strong>12\.50<\/strong><span class="ts-cap"> \/ 0\.71/, 'mirrors the Score: avg / the cap per player (12 ÷ 17)');
   assert.match(summary.text, /1 unrated count as 0/);
   assert.match(summary.text, /href="\/reports\/leagues\/Cap%20League"/, 'crumbs back to the league');
 
@@ -796,11 +796,13 @@ test('export: League, Team, Player, Number, Rating as CSV and a printable page',
     'Exp League,Exporters,"Alpha, Amy",2,12.00,C1/B2',
     'Exp League,Exporters,"Zulu, Zed",10,,',
     "Exp League,Exporters,\"'=cmd, Bad\",30,,", // formula-looking text is neutralised
+    'Exp League,Exporters,Team points total,,12.00,', // no cap: the league name isn't a level
+    'Exp League,Exporters,Average per player,,12.00,C1/B2', // over rated regular players
   ]);
 
   const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Exporters'`);
   const one = await admin.get(`/reports/export.csv?team=${team.id}`);
-  assert.strictEqual(one.text.trim().split('\r\n').length, 4);
+  assert.strictEqual(one.text.trim().split('\r\n').length, 6);
   assert.match((await admin.get('/reports/export.csv')).text, /Exp League,Exporters,"Alpha, Amy"/);
 
   const page = await admin.get('/reports/export?league=Exp%20League');

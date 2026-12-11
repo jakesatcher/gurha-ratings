@@ -483,9 +483,11 @@ const jerseySort = (j) => {
   return Number.isNaN(n) ? Infinity : n;
 };
 
-// One row per team spot, ordered league → team → jersey → name. Scope with ?league=<key> or ?team=<id>.
+// One row per team spot, ordered league → team → jersey → name, and after each team two summary rows:
+// its points total (the team Score, against the cap) and its average per player. Scope with
+// ?league=<key> or ?team=<id>.
 async function exportRows(req) {
-  const data = await browseData(req.season, req.user.id);
+  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
   const teamId = Number(req.query.team) || null;
   const leagueParam = req.query.league ? String(req.query.league) : null;
   const rows = [];
@@ -512,6 +514,9 @@ async function exportRows(req) {
           playerId: p.id,
         });
       }
+      const base = { league: l.division || 'No league', team: t.name, number: '', overridden: false, summary: true };
+      rows.push({ ...base, player: 'Team points total', rating: t.score, level: t.cap !== null ? `Cap ${t.cap.toFixed(2)}${t.over > 0 ? ` (${t.over.toFixed(2)} over)` : ''}` : null, status: t.status });
+      rows.push({ ...base, player: 'Average per player', rating: t.avgPerPlayer, level: t.avgPerPlayer !== null ? levels.levelForScore(t.avgPerPlayer) : null });
     }
   }
   if (!teamId && !leagueParam) {
