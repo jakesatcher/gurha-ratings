@@ -1316,3 +1316,23 @@ test('roster builder: model a team from its roster, download the model as CSV, n
   assert.deepStrictEqual(await h.db.one('SELECT count(*)::int AS n FROM team_rosters'), before, 'no roster changes');
   assert.strictEqual((await h.post(pl, '/roster-builder/export.csv', { model: 'nope' }, '/roster-builder')).status, 400);
 });
+
+test('old hostnames (REDIRECT_HOSTS) forward to APP_URL with the path; health checks and webhooks stay put', async () => {
+  const config = require('../src/config');
+  const saved = config.redirectHosts;
+  config.redirectHosts = ['robertmagnusmissesthe.net', 'www.robertmagnusmissesthe.net'];
+  try {
+    const old = await h.request(app).get('/player/12?q=smith').set('Host', 'robertmagnusmissesthe.net');
+    assert.strictEqual(old.status, 301);
+    assert.strictEqual(old.headers.location, `${config.appUrl}/player/12?q=smith`);
+    assert.strictEqual((await h.request(app).get('/').set('Host', 'WWW.robertmagnusmissesthe.net')).status, 301);
+    const post = await h.request(app).post('/login').set('Host', 'robertmagnusmissesthe.net').type('form').send({ email: 'x' });
+    assert.strictEqual(post.status, 308, 'non-GET keeps its method');
+    assert.strictEqual((await h.request(app).get('/healthz').set('Host', 'robertmagnusmissesthe.net')).status, 200);
+    assert.notStrictEqual((await h.request(app).post('/webhooks/resend').set('Host', 'robertmagnusmissesthe.net').send({})).status, 308);
+    assert.strictEqual((await h.request(app).get('/how-it-works').set('Host', 'gurha.recleagueratings.com')).status, 200, 'the site itself is served normally');
+  } finally {
+    config.redirectHosts = saved;
+  }
+  assert.strictEqual((await h.request(app).get('/how-it-works').set('Host', 'robertmagnusmissesthe.net')).status, 200, 'no redirect unless configured');
+});

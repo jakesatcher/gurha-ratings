@@ -1,6 +1,6 @@
 # GURHA Ratings
 
-Player rating system for GURHA Recreational Hockey, at **https://robertmagnusmissesthe.net**.
+Player rating system for GURHA Recreational Hockey, at **https://gurha.recleagueratings.com**. Each league on Rec League Ratings gets its own subdomain of `recleagueratings.com` (see [Domains and leagues](#domains-and-leagues)); the old address, robertmagnusmissesthe.net, forwards here.
 
 Approved raters search for players and score them using the official **GURHA Player Rating Form**. The app averages every rater's scores into an overall score (0–20) and a GURHA level (BEG → A).
 
@@ -116,12 +116,29 @@ Ratings made under the earlier systems (separate Skating / Puck Skills / … cat
 2. Add a **PostgreSQL** database to the project.
 3. On the app service, set these variables (see `.env.example`):
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
-   - `NODE_ENV=production`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `APP_URL=https://robertmagnusmissesthe.net`
+   - `NODE_ENV=production`, `SESSION_SECRET`, `ENCRYPTION_KEY`, `APP_URL=https://gurha.recleagueratings.com`
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: your first admin account. It is created on first boot.
    - `RESEND_API_KEY` (or the `SMTP_*` variables) and `MAIL_FROM`.
 4. Deploy. Migrations run automatically at startup. The health check is `/healthz`.
-5. **Custom domain**: Service → Settings → Networking → *Custom Domain* → `robertmagnusmissesthe.net`. Railway gives you a DNS record to add at your registrar. Use a CNAME (or an ALIAS/flattened CNAME for the root domain), plus a TXT verification record if Railway asks for one. TLS is issued automatically.
+5. **Custom domain**: Service → Settings → Networking → *Custom Domain* → `gurha.recleagueratings.com`. Railway gives you a CNAME to add at your registrar (name `gurha`), plus a TXT verification record if it asks for one. TLS is issued automatically. See [Domains and leagues](#domains-and-leagues).
 6. **Email (Resend)**: see [Email](#email) below.
+
+## Domains and leagues
+
+Each league is its own deployment of this app, with its own database, admins, raters and ratings, on its own subdomain of `recleagueratings.com`:
+
+| League | Address | Railway |
+| --- | --- | --- |
+| GURHA | `https://gurha.recleagueratings.com` | this project |
+| A future league | `https://league2.recleagueratings.com` | a new project (or service + Postgres) deployed from the same repo |
+
+**Moving GURHA to `gurha.recleagueratings.com`**
+1. Railway → the app service → Settings → Networking → *Custom Domain* → add `gurha.recleagueratings.com`. At the registrar for `recleagueratings.com`, add the CNAME Railway shows (name `gurha`) and any TXT verification record. Keep `robertmagnusmissesthe.net` attached as well.
+2. Set `APP_URL=https://gurha.recleagueratings.com` (used in every emailed link) and `REDIRECT_HOSTS=robertmagnusmissesthe.net,www.robertmagnusmissesthe.net` (only list the ones attached in Railway). Visits to an old hostname get a permanent redirect to the same page on the new one, so bookmarks and old email links keep working. `/healthz` and `/webhooks/*` answer on any hostname.
+3. Email: verify `recleagueratings.com` in Resend once (it covers every league), then set `MAIL_FROM=GURHA Ratings <gurha@recleagueratings.com>` and `MAIL_DOMAIN=recleagueratings.com`, and point the Resend webhook at `https://gurha.recleagueratings.com/webhooks/resend`. Until then, keep sending from robertmagnusmissesthe.net; nothing breaks.
+4. Redeploy. Sign-ins are tied to a hostname, so everyone signs in once more on the new address. Sessions on different leagues' subdomains are separate, too.
+
+**Adding a league** (e.g. `league2`): create a new Railway project from this repo with its own Postgres, set the same variables with `APP_URL=https://league2.recleagueratings.com`, `APP_NAME`, `ADMIN_EMAIL`/`ADMIN_PASSWORD` and `MAIL_FROM=<League> Ratings <league2@recleagueratings.com>`, then add the `league2` custom domain as above. (Page text still says "GURHA" in places; making the league name fully configurable is a follow-up before a second league goes live.)
 
 Until email is configured, codes are printed to the server log. That is fine for testing, but not for real users.
 
@@ -156,14 +173,14 @@ The request-access, reset and change-password screens show the requirements and 
 Email goes through **Resend's HTTPS API**, which works on Railway even where outbound SMTP is blocked.
 
 **Setup**
-1. In Resend → **Domains**, add `robertmagnusmissesthe.net` (skip this if it's already verified on your account). Add the DNS records Resend lists at your registrar: SPF/MX on the `send` subdomain and the DKIM `resend._domainkey` TXT record. Adding a DMARC record (`_dmarc` TXT, e.g. `v=DMARC1; p=none;`) helps deliverability.
-2. In Resend → **API Keys**, create a key with *Sending access* restricted to `robertmagnusmissesthe.net`.
+1. In Resend → **Domains**, add `recleagueratings.com` (skip this if it's already verified on your account). Add the DNS records Resend lists at your registrar: SPF/MX on the `send` subdomain and the DKIM `resend._domainkey` TXT record. Adding a DMARC record (`_dmarc` TXT, e.g. `v=DMARC1; p=none;`) helps deliverability.
+2. In Resend → **API Keys**, create a key with *Sending access* restricted to `recleagueratings.com`.
 3. In Railway, set:
    - `RESEND_API_KEY` = that key
-   - `MAIL_FROM` = `GURHA Ratings <ratings@robertmagnusmissesthe.net>` (any address on the verified domain)
+   - `MAIL_FROM` = `GURHA Ratings <gurha@recleagueratings.com>` (any address on the verified domain) and `MAIL_DOMAIN` = `recleagueratings.com`
    - `MAIL_REPLY_TO` (optional) = where replies should go, e.g. the commissioner's inbox
 4. Redeploy, open **Admin → Email** and click **Send test email**.
-5. *(Optional)* Track deliveries and bounces: in Resend → **Webhooks**, add `https://robertmagnusmissesthe.net/webhooks/resend` for `email.delivered`, `email.bounced`, `email.complained` and `email.delivery_delayed`. Set its signing secret as `RESEND_WEBHOOK_SECRET`. Requests are signature-checked.
+5. *(Optional)* Track deliveries and bounces: in Resend → **Webhooks**, add `https://gurha.recleagueratings.com/webhooks/resend` for `email.delivered`, `email.bounced`, `email.complained` and `email.delivery_delayed`. Set its signing secret as `RESEND_WEBHOOK_SECRET`. Requests are signature-checked.
 
 **What gets sent**
 
@@ -176,7 +193,7 @@ Email goes through **Resend's HTTPS API**, which works on Railway even where out
 | Security notice | User | Password changed or reset, 2-step method changed, or an admin resets their 2-step |
 | Test | Anyone | Admin → Email |
 
-Sends time out after 10 seconds. When Resend rate-limits or errors, the send is retried with the same idempotency key, so no duplicate is sent. If a sign-in code still can't be sent, the user sees a "couldn't send your code" message and can retry immediately. **Admin → Email** shows the provider, sender, warnings (e.g. a `MAIL_FROM` outside `robertmagnusmissesthe.net`) and a log of recent email with its status (sent / delivered / bounced / failed). Codes are never stored in the log.
+Sends time out after 10 seconds. When Resend rate-limits or errors, the send is retried with the same idempotency key, so no duplicate is sent. If a sign-in code still can't be sent, the user sees a "couldn't send your code" message and can retry immediately. **Admin → Email** shows the provider, sender, warnings (e.g. a `MAIL_FROM` outside `MAIL_DOMAIN`) and a log of recent email with its status (sent / delivered / bounced / failed). Codes are never stored in the log.
 
 ## Browsing
 

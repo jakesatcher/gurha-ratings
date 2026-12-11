@@ -21,6 +21,10 @@ module.exports = {
   appName: env.APP_NAME || 'GURHA Ratings',
   timeZone: env.TIME_ZONE || 'America/New_York',
   appUrl: (env.APP_URL || `http://localhost:${Number(env.PORT) || 3000}`).replace(/\/$/, ''),
+  // Old or extra hostnames that should send visitors to APP_URL (301, path and query kept), e.g.
+  // "robertmagnusmissesthe.net,www.robertmagnusmissesthe.net". Each league runs as its own deployment
+  // on its own subdomain (gurha.recleagueratings.com, league2.recleagueratings.com, ...).
+  redirectHosts: String(env.REDIRECT_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   databaseUrl: env.DATABASE_URL || 'postgres://localhost/gurha',
   databaseSsl: bool(env.DATABASE_SSL, false),
   sessionSecret,

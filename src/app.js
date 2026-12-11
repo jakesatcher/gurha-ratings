@@ -40,6 +40,16 @@ function createApp() {
     })
   );
 
+  // Old hostnames (REDIRECT_HOSTS) forward to the site's address (APP_URL), keeping the path, so old
+  // links and bookmarks keep working. Health checks and provider webhooks are answered where they land.
+  app.use((req, res, next) => {
+    if (!config.redirectHosts.length || req.path === '/healthz' || req.path.startsWith('/webhooks/')) return next();
+    const host = String(req.hostname || '').toLowerCase();
+    if (!config.redirectHosts.includes(host)) return next();
+    // 301 for page loads; 308 keeps the method and body for anything else (e.g. a form post)
+    res.redirect(['GET', 'HEAD'].includes(req.method) ? 301 : 308, `${config.appUrl}${req.originalUrl}`);
+  });
+
   app.get('/healthz', async (req, res) => {
     try {
       await db.query('SELECT 1');
