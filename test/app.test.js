@@ -1199,10 +1199,12 @@ test('Analytics: admins refresh league insights from live ratings; signed-in use
   assert.strictEqual((await h.request(app).get('/analytics')).headers.location, '/login');
 
   // Refresh via the API (JSON, CSRF header)
-  const page = await admin.get('/analytics');
+  const page = await admin.get('/players');
   const r = await admin.post('/api/analytics/refresh').set('Accept', 'application/json').set('X-CSRF-Token', h.csrfFrom(page.text)).send({ season_id: String(season.id) });
   assert.strictEqual(r.status, 200);
   assert.deepStrictEqual(r.body.summary, { players: 4, rated: 3, ratings: 3, teams: 2 });
+  const first = r.body.update;
+  assert.ok(Number.isInteger(first));
 
   const api = await pl.get(`/api/analytics?season=${season.id}`);
   assert.strictEqual(api.status, 200);
@@ -1219,7 +1221,11 @@ test('Analytics: admins refresh league insights from live ratings; signed-in use
   assert.strictEqual(d.meta.maxPoints, 20);
 
   // The page embeds the data safely and draws it with the page script
-  const view = await pl.get('/analytics');
+  assert.strictEqual((await pl.get('/analytics')).headers.location, `/analytics?update=${first}`, 'the address names the update');
+  assert.strictEqual((await pl.get(`/analytics?season=${season.id}`)).headers.location, `/analytics?update=${first}`);
+  const view = await pl.get(`/analytics?update=${first}`);
+  assert.strictEqual(view.status, 200);
+  assert.match(view.text, /Credit: Andrew Motter/);
   assert.match(view.text, /<script type="application\/json" id="data">\{/);
   assert.doesNotMatch(view.text, /See Team <\/script>/, 'team names cannot break out of the data block');
   assert.match(view.text, /\/static\/js\/analytics\.js\?v=/);
@@ -1227,8 +1233,21 @@ test('Analytics: admins refresh league insights from live ratings; signed-in use
   assert.match((await pl.get('/players')).text, /href="\/analytics"/);
 
   // Form refresh from the page (admins), recorded in the audit log
-  const form = await h.post(admin, '/api/analytics/refresh', { season_id: String(season.id) }, '/analytics');
-  assert.strictEqual(form.headers.location, `/analytics?season=${season.id}`);
+  const form = await h.post(admin, '/api/analytics/refresh', { season_id: String(season.id) }, '/players');
+  const second = (await h.db.one('SELECT max(id) AS id FROM analytics_snapshots WHERE season_id = $1', [season.id])).id;
+  assert.ok(second > first);
+  assert.strictEqual(form.headers.location, `/analytics?update=${second}`);
+  // Several updates per season: each keeps its own address; older ones say so
+  assert.strictEqual((await pl.get('/analytics')).headers.location, `/analytics?update=${second}`);
+  const older = await pl.get(`/analytics?update=${first}`);
+  assert.match(older.text, /earlier update/);
+  assert.match(older.text, new RegExp(`<option value="${second}"[^>]*>[^<]*\\(latest\\)`));
+  assert.doesNotMatch((await pl.get(`/analytics?update=${second}`)).text, /earlier update/);
+  assert.strictEqual((await pl.get(`/api/analytics?update=${first}`)).body.update, first);
+  assert.strictEqual((await pl.get(`/api/analytics?season=${season.id}`)).body.update, second);
+  assert.deepStrictEqual((await pl.get(`/api/analytics/updates?season=${season.id}`)).body.updates.map((u) => u.update), [second, first]);
+  assert.strictEqual((await pl.get('/api/analytics?update=999999')).status, 404);
+  assert.strictEqual((await pl.get('/analytics?update=abc')).headers.location, '/analytics');
   assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM analytics_snapshots WHERE season_id = $1', [season.id])).n, 2);
   assert.ok(await h.db.one(`SELECT id FROM audit_log WHERE action = 'analytics_refreshed' AND entity_id = $1`, [season.id]));
   assert.ok(player);

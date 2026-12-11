@@ -1,19 +1,22 @@
-/* League insights (Analytics page). Adapted from the GURHA league-insights page: same layout, charts
-   and colors; fonts use the site's self-hosted Oswald (headings) and system fonts. */
-@font-face { font-family: 'Oswald'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/oswald-latin-600-normal.woff2') format('woff2'); }
-@font-face { font-family: 'Oswald'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/oswald-latin-700-normal.woff2') format('woff2'); }
+/* League insights (Analytics page). Adapted from the GURHA league-insights page by Andrew Motter: same layout,
+   charts, colors and fonts (Barlow / Barlow Condensed, self-hosted, SIL OFL - see public/fonts/OFL-Barlow.txt). */
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('/static/fonts/barlow-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('/static/fonts/barlow-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/barlow-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url('/static/fonts/barlow-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url('/static/fonts/barlow-condensed-latin-700-normal.woff2') format('woff2'); }
 :root{color-scheme:light dark;--bg:light-dark(#f7fafc,#0c1420);--panel:light-dark(#ffffff,#132033);--ink:light-dark(#0e1726,#eaf1f8);--mute:light-dark(#566475,#9fb0c3);--line:light-dark(#d9e2ea,#26364b);--red:light-dark(#c8102e,#ff5a6e);--blue:light-dark(#1f4fbf,#6f9bff);--teal:light-dark(#0b7d77,#38cfc2);--orng:light-dark(#b4530a,#ff9a4d);--both:light-dark(#6a2a8a,#c99bff);--gold:light-dark(#8a6500,#ffcf4d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
 .band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 header{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 header .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 24px}
-.brand{font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-weight:700;font-size:21px;padding-block:8px}
+.brand{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:21px;padding-block:8px}
 .brand span{color:var(--red)}
 nav{display:flex;gap:2px;white-space:nowrap}
 nav a{flex:none;color:var(--mute);text-decoration:none;font-weight:600;font-size:16px;padding:0 14px;min-height:48px;display:inline-flex;align-items:center;border-bottom:4px solid transparent}
@@ -35,17 +38,17 @@ h3{font-size:22px;margin-bottom:6px}
 .alt .box{background:var(--bg)}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-top:24px}
 .fig{border-top:3px solid var(--line);padding-top:10px}
-.fig b{display:block;font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-size:clamp(30px,4vw,42px);line-height:1}
+.fig b{display:block;font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:clamp(30px,4vw,42px);line-height:1}
 .fig span{color:var(--mute);font-size:14px;display:block;margin-top:4px}
-.fig em{font-style:normal;color:var(--mute);font-size:15px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:500}
+.fig em{font-style:normal;color:var(--mute);font-size:15px;font-family:Barlow,system-ui,sans-serif;font-weight:500}
 .tag{font-size:13px;font-weight:600;padding:1px 7px;border-radius:4px;white-space:nowrap;color:var(--k);background:color-mix(in srgb,var(--k) 14%,transparent)}
 .bar{display:grid;grid-template-columns:minmax(0,1fr) 2.4em;gap:4px 12px;align-items:center;margin-bottom:14px}
 .bar .lab{grid-column:1/-1;font-size:15px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
 .track{height:14px;background:color-mix(in srgb,var(--line) 60%,transparent);border-radius:0 4px 4px 0;overflow:hidden}
 .fill{height:100%;border-radius:0 4px 4px 0;background:var(--k,var(--both))}
-.n{font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-weight:700;font-size:20px;text-align:right}
+.n{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:20px;text-align:right}
 .wavg{margin-left:auto;color:var(--mute);font-size:14px;white-space:nowrap}
-.wavg b{color:var(--ink);font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-size:18px}
+.wavg b{color:var(--ink);font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:18px}
 .mix{display:flex;height:12px;border-radius:3px;overflow:hidden;min-width:90px}
 .mix i{display:block;height:100%;border-right:2px solid var(--panel)}.mix i:last-child{border-right:0}
 .mix i.nr{color:var(--ink)!important}
@@ -57,7 +60,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-weight:600;color:var(--mute);font-size:14px;padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap}
 td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
 .num{text-align:right;font-variant-numeric:tabular-nums}
-td.rk{font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-weight:700;font-size:20px;color:var(--mute)}
+td.rk{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:20px;color:var(--mute)}
 td.nm{font-weight:600}
 td small{display:block;font-weight:400;color:var(--mute);font-size:13px}
 td.sm{color:var(--mute)}
@@ -71,30 +74,30 @@ tr.grp td{background:color-mix(in srgb,var(--k) 9%,transparent);font-weight:600;
 .lc dt{color:var(--mute)}.lc dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 .bell{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .bell svg{display:block;width:100%;height:auto;overflow:visible}
-.bell text{fill:var(--mute);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.bell text{fill:var(--mute);font-family:Barlow,system-ui,sans-serif}
 .bell p{margin:6px 0 0;font-size:13px;color:var(--mute)}
 .tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:18px}
 .tg>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .tg h4{margin:0;font-size:16px}
 .tg .m{color:var(--mute);font-size:13px;margin:0 0 6px}
-.tg .m b{color:var(--ink);font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-size:17px}
+.tg .m b{color:var(--ink);font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:17px}
 .lg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:12px}
 .lg i{display:inline-block;width:18px;height:0;border-top:2px solid;vertical-align:4px;margin-right:6px}
 .mx{display:grid;grid-template-columns:5em repeat(4,minmax(0,1fr));gap:5px;margin-top:14px}
 .mx div{min-height:clamp(62px,8vw,86px);border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4px}
 .mx .h{min-height:34px;font-weight:600;font-size:15px}
 .mx .rh{align-items:flex-start;font-weight:600;font-size:15px}
-.mx b{font-family:"Oswald","Arial Narrow",system-ui,sans-serif;font-size:clamp(24px,3.2vw,34px);line-height:1}
+.mx b{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-size:clamp(24px,3.2vw,34px);line-height:1}
 .mx small{font-size:13px;opacity:.85}
 .mx .dg{background:var(--bg);border:1px dashed var(--line)}
 .dots{display:flex;gap:4px;flex-wrap:wrap}
 .dots span{font-size:13px;font-weight:600;padding:1px 7px;border-radius:4px;color:var(--mute);border:1px solid var(--line)}
 .dots span.on{background:var(--k);color:#fff;border-color:var(--k)}
 .venn svg{display:block;width:100%;height:auto}
-.venn text{font-family:"Oswald","Arial Narrow",system-ui,sans-serif}
+.venn text{font-family:"Barlow Condensed","Arial Narrow",sans-serif}
 .sl{display:grid;grid-template-columns:8.5em minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:12px;font-size:15px}
 .sl small{display:block;color:var(--mute);font-size:13px}
-.sl .n{font-size:20px;white-space:nowrap}.sl .n em{font-style:normal;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;font-weight:400;color:var(--mute)}
+.sl .n{font-size:20px;white-space:nowrap}.sl .n em{font-style:normal;font-family:Barlow,system-ui,sans-serif;font-size:14px;font-weight:400;color:var(--mute)}
 @media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:13px;font-weight:400}.stack td:empty{display:none}.stack tr.grp{padding-block:0}.stack tr.grp td{padding:7px 8px}.stack tr.grp td::before{content:none}.stack td.rk{font-size:18px}}
 footer{color:var(--mute);font-size:14px}
 footer p{margin:0 0 6px;max-width:84ch}
@@ -106,6 +109,8 @@ footer p{margin:0 0 6px;max-width:84ch}
 .sb-season{display:flex;align-items:center;gap:6px;margin:0}
 .sb-season select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid #4b5f80;background:#132a4d;color:#fff}
 .sb-asof{color:#a9b8cf}
+.credit,.brand .credit{font-family:Barlow,system-ui,sans-serif;font-weight:500;font-size:14px;letter-spacing:0;text-transform:none;color:var(--mute);white-space:nowrap;margin-left:6px}
+.sb-flash a{color:#fff}
 .sb-update{margin:0 0 0 auto}
 .sb-update button{font:inherit;font-weight:700;padding:6px 14px;border:0;border-radius:6px;background:#c8102e;color:#fff;cursor:pointer}
 .sb-update button:hover{filter:brightness(1.1)}

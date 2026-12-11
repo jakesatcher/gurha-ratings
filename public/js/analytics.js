@@ -148,6 +148,19 @@
     return s;
   }
 
+  // "Each league steps up about two points on average": the mean gap between neighbouring leagues'
+  // weighted averages, lowest league first. Falls back to a plain heading when it can't be worked out.
+  function stepHeadline() {
+    var avgs = LG.map(function (l) { return D.leagues[l].wavg; }).filter(function (v) { return v != null; });
+    if (avgs.length < 2) return 'How the leagues compare';
+    var step = (avgs[avgs.length - 1] - avgs[0]) / (avgs.length - 1);
+    if (!(step > 0.25)) return 'How the leagues compare';
+    var half = Math.round(step * 2) / 2;
+    var WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+    var said = half === Math.floor(half) && WORDS[half] ? WORDS[half] : (half < 1 ? 'half a' : String(half));
+    return 'Each league steps up about ' + said + ' point' + (half === 1 || half < 1 ? '' : 's') + ' on average';
+  }
+
   function allView() {
     var KD = {};
     LG.forEach(function (l) { KD[l] = kde(D.leagues[l].scores); });
@@ -164,7 +177,7 @@
       '<div class="figs">' + fig(O.players, 'players') + fig(O.teams, 'teams in ' + LG.length + ' league' + (LG.length === 1 ? '' : 's')) + fig(O.ratings, 'ratings on ' + O.rated + ' players') + fig(f2(O.wavg), 'weighted avg · ' + f2(O.avg) + ' simple') + fig(O.multi, 'in 2+ leagues (' + pct(O.multi, O.players) + ')', 'var(--both)') + '</div></div>' +
       '<div class="box"><h3>Every player by level</h3><p class="sub" style="margin-bottom:12px">Assigned level from each player’s ' + esc(SEASON) + ' average.</p>' + mix(O.levels, true) + mixKey(O.levels) + '</div></div></section>' +
 
-      '<section class="band alt"><div class="wrap"><h2>How the leagues compare</h2>' +
+      '<section class="band alt"><div class="wrap"><h2>' + stepHeadline() + '</h2>' +
       '<p class="sub">Open a league for its teams and crossover players. Averages are out of ' + MAX + '. Each curve shows how that league’s player averages spread across the 0 to ' + MAX + ' scale, on the same axis so the leagues line up; the strip under it marks each level’s range.</p>' +
       '<div class="lc">' + LG.map(function (l) {
         var s = D.leagues[l];
@@ -273,7 +286,7 @@
         else a.removeAttribute('aria-current');
       });
     }
-    document.title = (l ? NAME[l] + ' · ' : '') + 'League insights · GURHA Ratings';
+    document.title = (l ? NAME[l] + ' · ' : '') + 'League insights · GURHA Ratings · Credit: Andrew Motter';
   }
   window.addEventListener('hashchange', function () { route(); window.scrollTo(0, 0); });
   route();

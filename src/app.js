@@ -123,6 +123,9 @@ function createApp() {
         year: 'numeric', month: 'short', day: 'numeric', timeZone: dateOnly ? 'UTC' : config.timeZone,
       });
     };
+    res.locals.fmtDateTime = (d) => (d ? new Date(d).toLocaleString('en-US', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: config.timeZone,
+    }) : '');
     next();
   });
 

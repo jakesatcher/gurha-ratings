@@ -179,4 +179,24 @@ async function latest(seasonId) {
   );
 }
 
-module.exports = { compute, refresh, latest, stats };
+// One snapshot by id (or null).
+async function byId(id) {
+  return db.one(
+    `SELECT a.id, a.season_id, a.data, a.created_at, u.name AS created_by_name
+       FROM analytics_snapshots a LEFT JOIN users u ON u.id = a.created_by
+      WHERE a.id = $1`,
+    [id]
+  );
+}
+
+// Every update for a season, newest first (without the data).
+async function list(seasonId) {
+  return db.many(
+    `SELECT a.id, a.created_at, u.name AS created_by_name
+       FROM analytics_snapshots a LEFT JOIN users u ON u.id = a.created_by
+      WHERE a.season_id = $1 ORDER BY a.id DESC`,
+    [seasonId]
+  );
+}
+
+module.exports = { compute, refresh, latest, byId, list, stats };

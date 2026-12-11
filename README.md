@@ -19,13 +19,14 @@ Approved raters search for players and score them using the official **GURHA Pla
 
 ### Analytics (league insights)
 
-**Analytics** in the main menu (signed-in users) shows league insights for the selected season: totals, the level mix, a rating-distribution curve per league and per team, team rankings, players shared between leagues (matrix, combinations, Venn diagram with each league's closest partner), team pairings, and every crossover player. It's adapted from the GURHA league-insights page and uses the current 0–20 scale and level bands.
+**Analytics** in the main menu (signed-in users) shows league insights for the selected season: totals, the level mix, a rating-distribution curve per league and per team, team rankings, players shared between leagues (matrix, combinations, Venn diagram with each league's closest partner), team pairings, and every crossover player. It mirrors the GURHA league-insights page by Andrew Motter (credited in the page title), with the same layout and Barlow fonts, on the current 0–20 scale and level bands.
 
-The numbers are a **snapshot**: an admin clicks **Update analytics** (or calls the API) to recompute them from the live ratings whenever they want fresh figures; the page shows when and by whom it was last updated. Weighted averages count every rating; simple averages count each rated player once; unrated players count as players but not in averages; disqualified ratings and rater-added placeholders are left out.
+The numbers are a **snapshot**: an admin clicks **Update analytics** (or calls the API) to recompute them from the live ratings whenever they want fresh figures. A season can have many updates; each one keeps its own address, `/analytics?update=<id>`, so a link always shows the same numbers. `/analytics` (or `?season=<id>`) goes to the season's latest update, and the **Update** menu lists the earlier ones. Weighted averages count every rating; simple averages count each rated player once; unrated players count as players but not in averages; disqualified ratings and rater-added placeholders are left out.
 
 API:
-- `GET /api/analytics?season=<id>` (signed in): the latest snapshot as JSON, with when and by whom it was updated.
-- `POST /api/analytics/refresh` (**admins only**; send the CSRF token as `_csrf` or the `X-CSRF-Token` header, optional `season_id`): recomputes and saves a new snapshot. Returns JSON (`{ ok, updatedAt, summary }`) when asked for JSON, otherwise redirects back to the page. Each refresh is recorded in the audit log.
+- `GET /api/analytics?update=<id>` (signed in): that update as JSON, with when and by whom it was made. Without `update`, the latest for `?season=<id>` (or the selected season).
+- `GET /api/analytics/updates?season=<id>` (signed in): the season's updates, newest first.
+- `POST /api/analytics/refresh` (**admins only**; send the CSRF token as `_csrf` or the `X-CSRF-Token` header, optional `season_id`): recomputes and saves a new snapshot. Returns JSON (`{ ok, update, updatedAt, summary }`) when asked for JSON, otherwise redirects to the new update's page. Each refresh is recorded in the audit log.
 
 League names come from SportsEngine and still use the old level names, so they're matched to today's levels: **D3 → D2, D2 → D1, D1C2 → C2**, C1B2 → C1/B2. (The same mapping sets each league's automatic team cap.)
 

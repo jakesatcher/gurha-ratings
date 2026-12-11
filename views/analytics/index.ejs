@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>League insights · GURHA Ratings</title>
+  <title>League insights · GURHA Ratings · Credit: Andrew Motter</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="<%= asset('css/analytics.css') %>">
   <script src="<%= asset('js/app.js') %>" defer></script>
@@ -22,7 +22,16 @@
         </select>
       </form>
     <% } %>
-    <span class="sb-asof"><% if (snap) { %>Updated <%= fmtDate(snap.created_at) %><%= snap.created_by_name ? ` by ${snap.created_by_name}` : '' %><% } else { %>Not created yet<% } %></span>
+    <% if (snap && updates.length > 1) { %>
+      <form method="get" action="/analytics" class="sb-season">
+        <label for="update-pick">Update</label>
+        <select id="update-pick" name="update" data-autosubmit>
+          <% updates.forEach(function (u, i) { %><option value="<%= u.id %>" <%= u.id === snap.id ? 'selected' : '' %>><%= fmtDateTime(u.created_at) %><%= u.created_by_name ? ` · ${u.created_by_name}` : '' %><%= i === 0 ? ' (latest)' : '' %></option><% }) %>
+        </select>
+      </form>
+    <% } else { %>
+      <span class="sb-asof"><% if (snap) { %>Updated <%= fmtDateTime(snap.created_at) %><%= snap.created_by_name ? ` by ${snap.created_by_name}` : '' %><% } else { %>Not created yet<% } %></span>
+    <% } %>
     <% if (currentUser.role === 'admin' && viewSeason) { %>
       <form method="post" action="/api/analytics/refresh" class="sb-update">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -31,19 +40,20 @@
       </form>
     <% } %>
   </div>
+  <% if (snap && !isLatest) { %><div class="wrap sb-flash"><p class="sb-info">You’re looking at an earlier update, from <%= fmtDateTime(snap.created_at) %>. <a href="/analytics?update=<%= updates[0].id %>">See the latest</a></p></div><% } %>
   <% if (flash.length) { %><div class="wrap sb-flash"><% flash.forEach(function (f) { %><p class="sb-<%= f.type %>"><%= f.message %></p><% }) %></div><% } %>
 </div>
 
 <% if (!snap) { %>
   <main class="band"><div class="wrap">
-    <p class="kicker">League insights<%= viewSeason ? ` · ${viewSeason.name}` : '' %></p>
+    <p class="kicker">League insights<%= viewSeason ? ` · ${viewSeason.name}` : '' %> · <span class="credit">Credit: Andrew Motter</span></p>
     <h1>No analytics yet</h1>
     <p class="lede"><%= currentUser.role === 'admin' ? 'Click “Update analytics” above to build them from the current ratings. Update again whenever you want fresh numbers.' : 'An admin hasn’t created the analytics for this season yet.' %></p>
   </div></main>
 <% } else { const d = snap.data, o = d.overall; %>
 <header class="band" style="padding-block:0">
   <div class="wrap">
-    <div class="brand">GURHA <span>league insights</span> · <%= d.meta.season %></div>
+    <div class="brand">GURHA <span>league insights</span> · <%= d.meta.season %> <span class="credit">Credit: Andrew Motter</span></div>
     <nav class="scroll" id="tabs" aria-label="Leagues"></nav>
   </div>
 </header>
@@ -52,7 +62,7 @@
 
 <footer class="band">
   <div class="wrap">
-    <p>Source: GURHA Ratings, <%= d.meta.season %> season, as of <%= fmtDate(snap.created_at) %>: <%= o.players %> players, <%= o.teams %> teams, <%= d.meta.order.length %> league<%= d.meta.order.length === 1 ? '' : 's' %>. Ratings are out of <%= d.meta.maxPoints %>. Admins can update these numbers at any time.</p>
+    <p>Source: GURHA Ratings, <%= d.meta.season %> season, as of <%= fmtDateTime(snap.created_at) %> (update #<%= snap.id %>): <%= o.players %> players, <%= o.teams %> teams, <%= d.meta.order.length %> league<%= d.meta.order.length === 1 ? '' : 's' %>. Ratings are out of <%= d.meta.maxPoints %>. Admins can update these numbers at any time; each update keeps its own link. Page design and analysis: Andrew Motter.</p>
     <p>League names use the rating site's current level names, and each league shares its color with its level. On older schedules the D2 league may still be called D3, D1 may be called D2, and C2 may be called D1/C2.</p>
     <p>Weighted averages count every submitted rating, so players rated more often count more; the simple average counts each rated player once. League and team counts include subs. Players with no ratings yet are counted as players but left out of averages. Disqualified ratings and rater-added placeholder players aren't included.</p>
   </div>
