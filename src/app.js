@@ -148,6 +148,7 @@ function createApp() {
   app.use(require('./routes/reviews'));
   app.use(require('./routes/captains'));
   app.use(require('./routes/analytics'));
+  app.use(require('./routes/roster-builder'));
   app.use('/admin', require('./routes/admin'));
 
 

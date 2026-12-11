@@ -17,6 +17,10 @@ Approved raters search for players and score them using the official **GURHA Pla
 - **Request a new rating** (anyone, signed in or not): from a player's page, or for someone not listed yet (link under the search results). Optional next-game date/time and message. Handled under **Reviews → Rating requests** (resolve with a note); admins with alerts on are emailed.
 - **Suggest a rating** (player accounts): pick a level and Low/Medium/High for a player with a reason; one pending suggestion per player at a time. Raters and admins approve or reject under **Reviews → Suggestions**. An approved suggestion becomes a rating credited to the player who suggested it (tagged *suggested*) and counts in the average.
 
+### Roster builder
+
+**Roster builder** in the main menu (signed-in users) is a modeling tool. Pick a team to start from its real roster (a captain starts on their own team), then remove players, add any player in the season by name, or add a hypothetical player at a chosen level, and mark players as subs. The Score (against the league's cap) and the average per player update as you go, with the change from the real roster. Nothing is saved and no roster changes. **Print** gives a clean sheet marked "not an official roster"; **Download CSV** (`POST /roster-builder/export.csv`) exports the model with the ratings looked up again on the server, the removed players, and the team totals.
+
 ### Analytics (league insights)
 
 **Analytics** in the main menu (signed-in users) shows league insights for the selected season: totals, the level mix, a rating-distribution curve per league and per team, team rankings, players shared between leagues (matrix, combinations, Venn diagram with each league's closest partner), team pairings, and every crossover player. It mirrors the GURHA league-insights page by Andrew Motter (credited in the page title), with the same layout and Barlow fonts, on the current 0–20 scale and level bands.

@@ -1,0 +1,71 @@
+<%- include('../partials/head') %>
+<div class="page-head">
+  <div>
+    <h1>Roster builder</h1>
+    <p class="muted page-sub"><%= season.name %> · a modeling tool: try adding and removing players to see how a team's points would look. Nothing here changes a real roster.</p>
+  </div>
+  <div class="actions no-print">
+    <button class="btn btn-small" type="button" data-print>Print</button>
+    <form method="post" action="/roster-builder/export.csv" class="inline" id="rb-csv-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="model" id="rb-model" value="">
+      <button class="btn btn-small" type="submit" id="rb-csv">Download CSV</button>
+    </form>
+  </div>
+</div>
+
+<section class="card rb-pick no-print">
+  <form method="get" action="/roster-builder" class="rb-team-form">
+    <label for="rb-team"><strong>Start from a roster</strong></label>
+    <select id="rb-team" name="team">
+      <option value="">— Choose a team —</option>
+      <% const byLeague = {}; teams.forEach(function (t) { (byLeague[t.division || 'No league'] = byLeague[t.division || 'No league'] || []).push(t); }); %>
+      <% Object.keys(byLeague).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).forEach(function (lg) { %>
+        <optgroup label="<%= lg %>">
+          <% byLeague[lg].forEach(function (t) { %><option value="<%= t.id %>" <%= start && start.id === t.id ? 'selected' : '' %>><%= t.name %></option><% }) %>
+        </optgroup>
+      <% }) %>
+    </select>
+    <noscript><button class="btn" type="submit">Load</button></noscript>
+    <button class="btn btn-small" type="button" id="rb-reset" hidden>Reset to the real roster</button>
+  </form>
+</section>
+
+<section class="card rb-sheet" id="rb-sheet" aria-live="polite">
+  <div class="report-head rb-print-head">
+    <h2>GURHA Recreational Hockey</h2>
+    <p class="report-sub">Roster model (not an official roster) · <%= season.name %> · <span id="rb-print-team"></span> · <%= fmtDate(new Date()) %></p>
+  </div>
+  <div id="rb-summary" class="rb-summary"></div>
+  <div class="table-wrap">
+    <table class="table compact rb-table">
+      <thead><tr><th class="num">#</th><th>Player</th><th class="num">Rating</th><th>Sub</th><th class="no-print"><span class="sr-hidden">Remove</span></th></tr></thead>
+      <tbody id="rb-rows"><tr><td colspan="5" class="muted">Choose a team above to start, or add players below to build a roster from scratch.</td></tr></tbody>
+    </table>
+  </div>
+  <div id="rb-removed"></div>
+  <p class="small muted">Score is the sum of the regular players' ratings (subs don't count; unrated players count 0), compared with the league's cap. Avg / player is over rated regular players, next to the cap's share per player (cap ÷ <%= rosterSize %>).</p>
+</section>
+
+<section class="card rb-add no-print">
+  <h2>Add players</h2>
+  <div class="rb-add-grid">
+    <div>
+      <label for="rb-search">Find a player in <%= season.name %></label>
+      <input id="rb-search" type="search" autocomplete="off" placeholder="Name, e.g. Smith" maxlength="60">
+      <ul id="rb-results" class="rb-results" aria-label="Matching players"></ul>
+    </div>
+    <form id="rb-hypo" class="rb-hypo">
+      <label for="rb-hypo-name">Or add a hypothetical player</label>
+      <input id="rb-hypo-name" type="text" maxlength="60" placeholder="Name (optional)">
+      <label for="rb-hypo-grade" class="sr-hidden">Rating</label>
+      <select id="rb-hypo-grade">
+        <% levels.GRADES.forEach(function (g) { %><option value="<%= g.key %>" <%= g.key === 'C2:M' ? 'selected' : '' %>><%= g.label %> (<%= g.points %>)</option><% }) %>
+      </select>
+      <button class="btn" type="submit">Add</button>
+    </form>
+  </div>
+</section>
+
+<script type="application/json" id="rb-data"><%- dataJson %></script>
+<%- include('../partials/foot') %>

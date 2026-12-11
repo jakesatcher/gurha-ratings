@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="<%= asset('css/app.css') %>">
   <script src="<%= asset('js/password-policy.js') %>" defer></script>
   <script src="<%= asset('js/app.js') %>" defer></script>
-</head>
+  <% (locals.scripts || []).forEach(function (src) { %><script src="<%= asset(src) %>" defer></script>
+  <% }) %></head>
 <body>
 <div class="rink-bg" aria-hidden="true"></div>
 <header class="topbar">
@@ -21,6 +22,7 @@
     <nav class="nav" aria-label="Main">
       <a href="/players" class="<%= path.startsWith('/players') ? 'active' : '' %>">Players</a>
       <a href="/reports/teams" class="<%= path.startsWith('/reports') ? 'active' : '' %>">Teams</a>
+      <a href="/roster-builder" class="<%= path.startsWith('/roster-builder') ? 'active' : '' %>">Roster builder</a>
       <a href="/analytics" class="<%= path.startsWith('/analytics') ? 'active' : '' %>">Analytics</a>
       <% if (currentUser.canRate) { %>
         <a href="/reviews" class="<%= path.startsWith('/reviews') ? 'active' : '' %>">Reviews</a>

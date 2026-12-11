@@ -1254,3 +1254,65 @@ test('Analytics: admins refresh league insights from live ratings; signed-in use
   assert.ok(await h.db.one(`SELECT id FROM audit_log WHERE action = 'analytics_refreshed' AND entity_id = $1`, [season.id]));
   assert.ok(player);
 });
+
+test('roster builder: model a team from its roster, download the model as CSV, nothing changes', async () => {
+  await h.createUser({ email: 'rb-admin@test.com', name: 'Rb Admin', role: 'admin' });
+  const admin = await h.login(app, 'rb-admin@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Ann', last_name: 'Keep', team: 'Builders', division: 'D3', jersey_number: '4' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Bo', last_name: 'Drop', team: 'Builders', division: 'D3', jersey_number: '5' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Cy', last_name: 'Elsewhere', team: 'Other Builders', division: 'D3', jersey_number: '6' }, '/admin/players/new');
+  const id = async (last) => (await h.db.one('SELECT id FROM players WHERE last_name = $1', [last])).id;
+  const [keep, drop, other] = [await id('Keep'), await id('Drop'), await id('Elsewhere')];
+  await h.post(admin, `/players/${keep}/rate`, fullRating({ [S]: 'D2:M' })); // 2
+  await h.post(admin, `/players/${drop}/rate`, fullRating({ [S]: 'D2:H' })); // 3
+  await h.post(admin, `/players/${other}/rate`, fullRating({ [S]: 'D1:M' })); // 5
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Builders'`);
+
+  // Players (read-only role) can use it; the page embeds the season's players and starts on ?team=
+  await h.createUser({ email: 'rb-player@test.com', name: 'Rb Player', role: 'player' });
+  const pl = await h.login(app, 'rb-player@test.com');
+  const page = await pl.get(`/roster-builder?team=${team.id}`);
+  assert.strictEqual(page.status, 200);
+  assert.match(page.text, /Roster builder/);
+  assert.match(page.text, new RegExp(`<option value="${team.id}" selected>Builders`));
+  const data = JSON.parse(/<script type="application\/json" id="rb-data">([\s\S]*?)<\/script>/.exec(page.text)[1]);
+  assert.strictEqual(data.start, team.id);
+  assert.strictEqual(data.teams.find((t) => t.id === team.id).cap, 34, 'D3 (today D2) cap: 17 × 2');
+  assert.deepStrictEqual(data.players.find((p) => p.id === keep).t, [[team.id, '4', 0]]);
+  assert.match(page.text, /\/static\/js\/roster-builder\.js\?v=/);
+  assert.match(page.text, /href="\/roster-builder"/, 'in the main menu');
+  assert.strictEqual((await h.request(app).get('/roster-builder')).headers.location, '/login');
+
+  // CSV: keep Ann, drop Bo, add Cy from another team and a hypothetical C2 Medium, plus a sub
+  const model = {
+    team: team.id,
+    entries: [
+      { id: keep, jersey: '4' },
+      { id: other, jersey: '' },
+      { name: '=Rookie', grade: 'C2:M', jersey: '99' },
+      { name: 'Benchy', grade: 'A', sub: true },
+      { id: keep }, // duplicates are ignored
+      { name: 'Bad', grade: 'Z9' }, // unknown grades are ignored
+    ],
+    removed: [drop],
+  };
+  const before = await h.db.one('SELECT count(*)::int AS n FROM team_rosters');
+  const csv = await h.post(pl, '/roster-builder/export.csv', { model: JSON.stringify(model) }, '/roster-builder');
+  assert.strictEqual(csv.status, 200);
+  assert.match(csv.headers['content-disposition'], /attachment; filename="gurha-roster-model-builders\.csv"/);
+  const lines = csv.text.replace(/^﻿/, '').trim().split('\r\n');
+  assert.deepStrictEqual(lines.slice(2), [
+    'Team,Player,Number,Role,Change,Rating,Level',
+    'Builders,"Keep, Ann",4,Regular,On roster,2.00,D2',
+    'Builders,"Elsewhere, Cy",,Regular,Added,5.00,D1',
+    "Builders,'=Rookie,99,Regular,Hypothetical,8.00,C2",
+    'Builders,Benchy,,Sub,Hypothetical,20.00,A',
+    'Builders,"Drop, Bo",,Not counted,Removed,3.00,D2',
+    '',
+    'Builders,Team points total,,3 regulars,Cap 34.00 (19.00 under),15.00,', // subs don't count
+    'Builders,Average per player,,3 rated,Cap share 2.00,5.00,D1',
+  ]);
+  assert.match(lines[0], /^Roster model \(not an official roster\)/);
+  assert.deepStrictEqual(await h.db.one('SELECT count(*)::int AS n FROM team_rosters'), before, 'no roster changes');
+  assert.strictEqual((await h.post(pl, '/roster-builder/export.csv', { model: 'nope' }, '/roster-builder')).status, 400);
+});

@@ -701,3 +701,42 @@ html { scroll-padding-top: 1rem; }
 .team-figures .team-score { font-size: 1.15rem; padding: .3rem .85rem; }
 .export-table tr.export-total td { font-weight: 700; background: var(--surface-2); }
 .export-table tr.export-total td:nth-child(1), .export-table tr.export-total td:nth-child(2) { background: transparent; }
+
+/* ---------- Roster builder (modeling only) ---------- */
+.rb-team-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.rb-team-form label { margin: 0; }
+.rb-team-form select { margin: 0; flex: 1 1 16rem; max-width: 26rem; }
+.rb-title { margin: 0 0 .25rem; }
+.rb-summary .team-figures { margin: .5rem 0 .25rem; }
+.rb-notes { margin: .35rem 0 .75rem; }
+.rb-delta { font-weight: 700; }
+.rb-delta.up { color: var(--err-text); }
+.rb-delta.down { color: var(--ok-text); }
+.rb-table td { vertical-align: middle; }
+.rb-sub { display: flex; align-items: center; margin: 0; }
+.rb-sub input { margin: 0; width: 1.1rem; height: 1.1rem; }
+.rb-remove { padding: .1rem .55rem; font-size: 1.1rem; line-height: 1.2; }
+.rb-sheet, .rb-add, .rb-pick { min-width: 0; max-width: 100%; }
+.rb-table td .tag { margin-left: .25rem; }
+.rb-rating { white-space: nowrap; }
+.rb-rating .level { min-width: 3.4rem; text-align: center; margin-left: .3rem; }
+@media (max-width: 480px) { .rb-table th, .rb-table td { padding: .45rem .3rem; } .rb-table th:first-child, .rb-table td:first-child { display: none; } .rb-table td:first-child[colspan] { display: table-cell; } .rb-sheet { padding-left: .75rem; padding-right: .75rem; } }
+.rb-removed-title { font-size: 1rem; margin: 1rem 0 .35rem; }
+.rb-removed { list-style: none; margin: 0 0 .75rem; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem 1rem; color: var(--muted); }
+.rb-removed span { text-decoration: line-through; }
+.rb-add-grid { display: grid; gap: 1rem 2rem; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .rb-add-grid { grid-template-columns: 3fr 2fr; } }
+.rb-results { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .3rem; max-height: 22rem; overflow-y: auto; }
+.rb-result { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: .75rem; text-align: left; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .7rem; cursor: pointer; }
+.rb-result:hover, .rb-result:focus-visible { border-color: var(--brand-2); }
+.rb-result > span:last-child { white-space: nowrap; display: inline-flex; gap: .4rem; align-items: center; }
+.rb-hypo { display: flex; flex-direction: column; gap: .4rem; }
+.rb-hypo input, .rb-hypo select { margin: 0; }
+.rb-hypo .btn { align-self: flex-start; }
+.rb-print-head { display: none; }
+@media print {
+  .rb-print-head { display: block; }
+  .rb-sheet { padding: 0; }
+  .rb-table tr { break-inside: avoid; }
+  .rb-sub input { appearance: auto; }
+}
