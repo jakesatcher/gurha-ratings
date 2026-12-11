@@ -368,7 +368,8 @@ router.post('/players/:id/rate', requireRater, async (req, res) => {
 // Adds score / cap / status to each team in each league.
 function withScores(data, caps) {
   for (const l of data.leagues) {
-    l.cap = caps.has(TS.capKey(l.division)) ? caps.get(TS.capKey(l.division)) : null;
+    l.capInfo = caps(l.division);
+    l.cap = l.capInfo ? l.capInfo.cap : null;
     for (const t of l.teams) {
       const isSub = (p) => !p.memberships.some((m) => m.team_id === t.id && !m.is_sub);
       Object.assign(t, TS.teamScore(t.members, data.summaries, isSub));
@@ -389,30 +390,28 @@ router.get('/reports/teams', requireAuth, async (req, res) => {
     }
     const players = await roster.teamRoster(team.id);
     const summaries = await R.summariesForPlayers(players, req.season.id);
-    const caps = await TS.leagueCaps(req.season.id);
-    const cap = caps.has(TS.capKey(team.division)) ? caps.get(TS.capKey(team.division)) : null;
+    const capInfo = (await TS.capsFor(req.season.id))(team.division);
+    const cap = capInfo ? capInfo.cap : null;
     const score = TS.teamScore(players, summaries, (p) => p.team_is_sub);
     return res.render('players/team-report', {
       title: `${team.name} summary`,
       team,
       players,
       summaries,
-      score: { ...score, cap, ...TS.capStatus(score.score, cap) },
+      score: { ...score, cap, capInfo, ...TS.capStatus(score.score, cap) },
       leagueHref: `/reports/leagues/${leagueKey(team.division)}`,
     });
   }
-  const data = withScores(await browseData(req.season, req.user.id), await TS.leagueCaps(req.season.id));
+  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
   res.render('players/report-leagues', { title: 'Teams', ...data });
 });
 
 router.get('/reports/leagues/:key', requireAuth, async (req, res) => {
   if (!req.season) return noSeason(req, res);
-  const data = withScores(await browseData(req.season, req.user.id), await TS.leagueCaps(req.season.id));
+  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
   const league = data.leagues.find((l) => l.key === leagueKey(req.params.key === NO_LEAGUE ? null : req.params.key));
   if (!league) return res.status(404).render('error', { title: 'Not found', message: `That league isn't in ${req.season.name}.` });
-  const allowances = await TS.leagueAllowances(req.season.id);
-  league.allowance = allowances.has(TS.capKey(league.division)) ? allowances.get(TS.capKey(league.division)) : null;
-  res.render('players/report-league', { title: `${league.name} teams`, league, multiplier: TS.CAP_MULTIPLIER });
+  res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE });
 });
 
 // ---------- Export: League, Team, Player, Number, Rating (CSV or printable page) ----------

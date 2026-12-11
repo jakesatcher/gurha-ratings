@@ -63,7 +63,7 @@ async function loadForm(id) {
 }
 
 // Reads the entry grid. Row fields: r{i}_player (write-in rows), r{i}_s{categoryId} (the points the
-// rater wrote: 0, 1, 1.5, 2, 3 … 15) and r{i}_notes (comments). Blank rows are
+// rater wrote: 0–15 or 20) and r{i}_notes (comments). Blank rows are
 // skipped; partly filled rows are errors.
 function parseGrid(body, form) {
   const rows = [];
@@ -91,7 +91,7 @@ function parseGrid(body, form) {
     for (const c of form.categories) {
       const raw = get(`s${c.id}`);
       const grade = raw === '' ? null : L.gradeForPoints(raw);
-      if (raw !== '' && !grade) rowErrors.push(`${c.name}: "${raw}" isn't a scale value (0, 1, 1.5, 2, 3–15).`);
+      if (raw !== '' && !grade) rowErrors.push(`${c.name}: "${raw}" isn't a scale value (0–15, or 20 for A).`);
       formBody[`score_${c.id}`] = grade ? grade.key : '';
     }
     const parsed = R.parseRatingForm(formBody, form.categories);

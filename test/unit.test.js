@@ -21,29 +21,30 @@ test('TOTP matches RFC 6238 test vector and verifies with drift', () => {
 test('levels: Low/Mid/High grades carry the agreed points and scores map back to levels', () => {
   assert.deepStrictEqual(LEVELS, ['BEG', 'D2', 'D1', 'C2', 'C1/B2', 'B1/A2', 'A']);
   assert.deepStrictEqual(GRADES.map((g) => [g.key, g.points]), [
-    ['BEG', 0], ['D2:L', 1], ['D2:M', 1.5], ['D2:H', 2], ['D1:L', 3], ['D1:M', 4], ['D1:H', 5],
-    ['C2:L', 6], ['C2:M', 7], ['C2:H', 8], ['C1/B2:L', 9], ['C1/B2:M', 10], ['C1/B2:H', 11],
-    ['B1/A2:L', 12], ['B1/A2:M', 13], ['B1/A2:H', 14], ['A', 15],
+    ['BEG', 0], ['D2:L', 1], ['D2:M', 2], ['D2:H', 3], ['D1:L', 4], ['D1:M', 5], ['D1:H', 6],
+    ['C2:L', 7], ['C2:M', 8], ['C2:H', 9], ['C1/B2:L', 10], ['C1/B2:M', 11], ['C1/B2:H', 12],
+    ['B1/A2:L', 13], ['B1/A2:M', 14], ['B1/A2:H', 15], ['A', 20],
   ]);
   assert.strictEqual(levelForScore(0), 'BEG');
   assert.strictEqual(levelForScore(0.49), 'BEG');
-  assert.strictEqual(levelForScore(2.49), 'D2');
-  assert.strictEqual(levelForScore(2.5), 'D1');
-  assert.strictEqual(levelForScore(6.8), 'C2');
-  assert.strictEqual(levelForScore(14.5), 'A');
+  assert.strictEqual(levelForScore(7.8), 'C2');
+  assert.strictEqual(levelForScore(17.4), 'B1/A2');
+  assert.strictEqual(levelForScore(20), 'A');
   // Standard rounding at every boundary: x.4 stays, x.5 rounds up
-  for (const [lo, hi, below, above] of [[0.4, 0.5, 'BEG', 'D2'], [2.4, 2.5, 'D2', 'D1'], [5.4, 5.5, 'D1', 'C2'], [8.4, 8.5, 'C2', 'C1/B2'], [11.4, 11.5, 'C1/B2', 'B1/A2'], [14.4, 14.5, 'B1/A2', 'A']]) {
+  for (const [lo, hi, below, above] of [[0.4, 0.5, 'BEG', 'D2'], [3.4, 3.5, 'D2', 'D1'], [6.4, 6.5, 'D1', 'C2'], [9.4, 9.5, 'C2', 'C1/B2'], [12.4, 12.5, 'C1/B2', 'B1/A2'], [17.4, 17.5, 'B1/A2', 'A']]) {
     assert.strictEqual(levelForScore(lo), below, `${lo}`);
     assert.strictEqual(levelForScore(hi), above, `${hi}`);
   }
   // Floating-point error doesn't push an exact half down
   assert.strictEqual(roundHalfUp(2.4999999999999996), 3);
   assert.strictEqual(roundHalfUp(1.005, 2), 1.01);
-  assert.strictEqual(levelForScore(0.1 * 3 + 2.2), 'D1'); // 2.5000000000000004
-  assert.strictEqual(levelForScore((1 * 25 + 4 * 25 + 2 * 25 + 3 * 25) / 100), 'D1'); // exactly 2.5
+  assert.strictEqual(levelForScore(0.1 * 3 + 3.2), 'D1'); // 3.5000000000000004
+  assert.strictEqual(levelForScore((2 * 25 + 5 * 25 + 3 * 25 + 4 * 25) / 100), 'D1'); // exactly 3.5
   assert.strictEqual(levelForScore(null), null);
-  assert.strictEqual(gradeForPoints('1.5').key, 'D2:M');
-  assert.strictEqual(gradeForPoints('2.5'), null);
+  assert.strictEqual(gradeForPoints('2').key, 'D2:M');
+  assert.strictEqual(gradeForPoints('1.5'), null);
+  assert.strictEqual(gradeForPoints('17'), null);
+  assert.strictEqual(gradeForPoints('20').key, 'A');
   assert.deepStrictEqual(['c2', 'd1', 'C1', 'b', 'beginner', 'D3', 'x'].map(normalizeLevel), ['C2', 'D1', 'C1/B2', 'B1/A2', 'BEG', null, null]);
 });
 
@@ -51,8 +52,8 @@ test('rating form takes a grade per category and one comments box', () => {
   const cats = [{ id: 1, name: 'Skating', weight: 50 }, { id: 2, name: 'Passing', weight: 50 }];
   const ok = parseRatingForm({ score_1: 'D2:M', score_2: 'A', evidence: 'Quick' }, cats);
   assert.deepStrictEqual(ok.errors, []);
-  assert.deepStrictEqual(ok.scores.map((s) => [s.grade, s.score]), [['D2:M', 1.5], ['A', 15]]);
-  assert.strictEqual(weightedOverall(ok.scores, cats), 8.25);
+  assert.deepStrictEqual(ok.scores.map((s) => [s.grade, s.score]), [['D2:M', 2], ['A', 20]]);
+  assert.strictEqual(weightedOverall(ok.scores, cats), 11);
   assert.deepStrictEqual([ok.data.final_level, ok.data.evidence, ok.data.game_performance], [null, 'Quick', null]);
   const bad = parseRatingForm({ score_1: 'BEG:L' }, cats);
   assert.strictEqual(bad.errors.length, 2);
@@ -124,8 +125,9 @@ test('team score colour: green at/under the limit, yellow ≤5 over, orange ≤1
   assert.strictEqual(capStatus(0.1 + 0.2 + 49.7, 50).status, 'green', 'floating-point noise does not tip it over');
   const summaries = new Map([[1, { avgOverall: 7 }], [2, { avgOverall: 4.5 }], [3, { avgOverall: null }], [4, { avgOverall: 15 }]]);
   const players = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4, sub: true }];
-  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 11.5, counted: 3, unrated: 1 });
-  const { capFor } = require('../src/lib/teamscore');
-  assert.strictEqual(capFor(40), 54.4);
-  assert.strictEqual(capFor(33), 44.88);
+  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 11.5, counted: 3, rated: 2, unrated: 1, avgPerPlayer: 5.75 });
+  // Automatic caps: 17 × the middle points of the league's level
+  const { autoCap } = require('../src/lib/teamscore');
+  assert.deepStrictEqual(['D2', 'D1', 'C2', 'C1B2', 'C1/B2', 'B1A2', 'A', 'BEG', 'D3', 'D1C2', 'Rec League', ''].map((d) => autoCap(d) && autoCap(d).cap),
+    [34, 85, 136, 187, 187, 238, 340, 0, 34, 136, null, null]);
 });

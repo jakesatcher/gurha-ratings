@@ -2,22 +2,25 @@
 
 // GURHA rating scale. Each category is rated by level, and most levels have a Low / Medium / High
 // step; Beginner and A are single values. Each choice ("grade") is worth a fixed number of points,
-// and the weighted average of those points (0–15) maps back to a level.
-const MAX_POINTS = 15;
+// and the average of those points (0–20) maps back to a level.
+const MAX_POINTS = 20;
 const STEP_NAMES = { L: 'Low', M: 'Medium', H: 'High' };
 const STEP_SHORT = { L: 'Low', M: 'Med', H: 'High' };
 
+// Points changed in December 2026 (`previousPoints` keeps the old values for the How it works page;
+// every existing rating was rescored from the level and step it records). Names changed earlier that
+// month: D3 → D2, D2 → D1, D1/C2 → C2 (`formerly`). Tier names are colour classes.
 const BANDS = [
-  { level: 'BEG', name: 'Beginner', tier: 'beg', points: { '': 0 } },
-  // Renamed in December 2026 (points unchanged): D3 → D2, D2 → D1, D1/C2 → C2. `formerly` keeps the
-  // old name for the How it works page. Tier names are colour classes and kept as they were.
-  { level: 'D2', formerly: 'D3', tier: 'd3', points: { L: 1, M: 1.5, H: 2 } },
-  { level: 'D1', formerly: 'D2', tier: 'd2', points: { L: 3, M: 4, H: 5 } },
-  { level: 'C2', formerly: 'D1/C2', tier: 'dc', points: { L: 6, M: 7, H: 8 } },
-  { level: 'C1/B2', tier: 'cb', points: { L: 9, M: 10, H: 11 } },
-  { level: 'B1/A2', tier: 'ba', points: { L: 12, M: 13, H: 14 } },
-  { level: 'A', tier: 'a', points: { '': 15 } },
+  { level: 'BEG', name: 'Beginner', tier: 'beg', points: { '': 0 }, previousPoints: { '': 0 } },
+  { level: 'D2', formerly: 'D3', tier: 'd3', points: { L: 1, M: 2, H: 3 }, previousPoints: { L: 1, M: 1.5, H: 2 } },
+  { level: 'D1', formerly: 'D2', tier: 'd2', points: { L: 4, M: 5, H: 6 }, previousPoints: { L: 3, M: 4, H: 5 } },
+  { level: 'C2', formerly: 'D1/C2', tier: 'dc', points: { L: 7, M: 8, H: 9 }, previousPoints: { L: 6, M: 7, H: 8 } },
+  { level: 'C1/B2', tier: 'cb', points: { L: 10, M: 11, H: 12 }, previousPoints: { L: 9, M: 10, H: 11 } },
+  { level: 'B1/A2', tier: 'ba', points: { L: 13, M: 14, H: 15 }, previousPoints: { L: 12, M: 13, H: 14 } },
+  { level: 'A', tier: 'a', points: { '': 20 }, previousPoints: { '': 15 } },
 ];
+// The middle point value of each level (Medium, or the single value): used for team caps.
+for (const b of BANDS) b.mid = b.points.M !== undefined ? b.points.M : b.points[''];
 const LEVELS = BANDS.map((b) => b.level);
 
 // Every selectable grade: key "D1:M" (or just "BEG" / "A"), its level, step and points.
@@ -85,6 +88,18 @@ function normalizeLevel(input) {
   return part || null;
 }
 
+// A league/division name ("C1B2", "C1/B2", "D2", old names like "D3" or "D1C2") → its level, or null.
+function levelForDivision(division) {
+  const s = String(division || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!s) return null;
+  if (s === 'BEG' || s === 'BEGINNER') return 'BEG';
+  const flat = (l) => l.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const current = BANDS.find((b) => flat(b.level) === s);
+  if (current) return current.level;
+  const former = BANDS.find((b) => b.formerly && flat(b.formerly) === s);
+  return former ? former.level : null;
+}
+
 function levelLabel(level) {
   const band = BANDS.find((b) => b.level === level);
   return (band && band.name) || level;
@@ -100,5 +115,5 @@ function levelTier(level) {
 
 module.exports = {
   MAX_POINTS, STEP_NAMES, STEP_SHORT, BANDS, LEVELS, GRADES, BOUNDS,
-  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelLabel, levelTier,
+  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelForDivision, levelLabel, levelTier,
 };

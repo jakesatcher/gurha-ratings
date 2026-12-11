@@ -433,7 +433,7 @@ router.post('/league-caps', async (req, res) => {
   if (raw === '') {
     await db.query('DELETE FROM league_caps WHERE season_id = $1 AND division = $2', [req.season.id, division]);
     await audit(req.user.id, 'league_cap_cleared', 'season', req.season.id, { division });
-    req.flash('success', `Allowed points cleared for ${division || 'No league'}.`);
+    req.flash('success', `Cap override cleared for ${division || 'No league'}; the automatic cap applies.`);
     return res.redirect(leagueUrl);
   }
   const max = Number(raw);
@@ -447,7 +447,7 @@ router.post('/league-caps', async (req, res) => {
     [req.season.id, division, max, req.user.id]
   );
   await audit(req.user.id, 'league_cap_set', 'season', req.season.id, { division, max_points: max });
-  req.flash('success', `${division || 'No league'} allowance set to ${max} (cap ${TS.capFor(max).toFixed(2)} points per team) for ${req.season.name}.`);
+  req.flash('success', `${division || 'No league'} cap set to ${max} points per team for ${req.season.name}.`);
   res.redirect(leagueUrl);
 });
 

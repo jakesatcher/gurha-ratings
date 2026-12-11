@@ -15,7 +15,7 @@ async function getCategories({ includeInactive = false } = {}) {
   );
 }
 
-// Weighted overall score (0–15) for a set of {category_id, score} using category weights.
+// Weighted overall score (0–20) for a set of {category_id, score} using category weights.
 function weightedOverall(scores, categories) {
   const byId = new Map(categories.map((c) => [c.id, c]));
   let total = 0;

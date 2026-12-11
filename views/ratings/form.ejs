@@ -72,7 +72,7 @@
   <section class="card">
     <h2>Overall score</h2>
     <p class="calc">Points: <strong id="calc-score">—</strong> / <%= levels.MAX_POINTS %> → <span id="calc-level" class="level level-none">—</span></p>
-    <% if (categories.length > 1) { %><p class="small muted">Overall = <%= categories.map(c => `${c.name} × ${(Number(c.weight) / 100).toFixed(2)}`).join(' + ') %>, using the points for each choice (Beginner 0 up to A 15).</p><% } %>
+    <% if (categories.length > 1) { %><p class="small muted">Overall = <%= categories.map(c => `${c.name} × ${(Number(c.weight) / 100).toFixed(2)}`).join(' + ') %>, using the points for each choice (Beginner 0 up to A <%= levels.MAX_POINTS %>).</p><% } %>
   </section>
 
   <section class="card">

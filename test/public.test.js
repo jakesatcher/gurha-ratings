@@ -61,7 +61,7 @@ test('search shows only name, teams, jersey numbers and rating', async () => {
   assert.match(res.text, /name="q" type="search" value=""/, 'search box is cleared after each search');
   assert.match(res.text, /Results for “gretz”/);
   assert.match(res.text, /Oilers #99 · Penguins #19 \(sub\)/);
-  assert.match(res.text, /level-ba">B1\/A2<\/span>\s*<strong>13\.00<\/strong>/);
+  assert.match(res.text, /level-ba">B1\/A2<\/span>\s*<strong>14\.00<\/strong>/);
   for (const leak of [/PRIVATE COMMENT/, /secret admin note/, /private\.test/, /1980/, /Age \d/, /\b1 rating\b|ratings?\)/i, /Rater/, /Low|Medium|High|0–15/, /Ice Dogs/]) {
     assert.doesNotMatch(res.text, leak);
   }
@@ -245,13 +245,13 @@ test('How it works: committee, point in time, the scale, points to levels, and t
   assert.match(res.text, /small committee/);
   assert.match(res.text, /point in time/);
   // Scale: every level with its Low / Medium / High points
-  assert.match(res.text, />D2<\/span>[\s\S]*?<td class="num">1<\/td><td class="num">1\.5<\/td><td class="num">2<\/td>/);
-  assert.match(res.text, />C2<\/span>[\s\S]*?<td class="num">6<\/td><td class="num">7<\/td><td class="num">8<\/td>/);
-  assert.match(res.text, /A<\/span>[\s\S]*?15 points/);
+  assert.match(res.text, />D2<\/span>[\s\S]*?<td class="num">1<\/td><td class="num">2<\/td><td class="num">3<\/td>/);
+  assert.match(res.text, />C2<\/span>[\s\S]*?<td class="num">7<\/td><td class="num">8<\/td><td class="num">9<\/td>/);
+  assert.match(res.text, /A<\/span>[\s\S]*?20 points/);
   // Points → levels, with standard rounding
   assert.match(res.text, /rounded to the nearest whole point/);
-  assert.match(res.text, /<td>2\.5 to under 5\.5<\/td>\s*<td>3–5<\/td>\s*<td><span class="level[^"]*">D1</);
-  assert.match(res.text, /<td>14\.5 and up<\/td>\s*<td>15<\/td>/);
+  assert.match(res.text, /<td>3\.5 to under 6\.5<\/td>\s*<td>4–6<\/td>\s*<td><span class="level[^"]*">D1</);
+  assert.match(res.text, /<td>17\.5 and up<\/td>\s*<td>18–20<\/td>/);
   // Renamed levels
   for (const [from, to] of [['D3', 'D2'], ['D2', 'D1'], ['D1/C2', 'C2']]) {
     assert.match(res.text, new RegExp(`<td>${from.replace('/', '\\/')}</td><td aria-hidden="true">→</td><td><span class="level[^"]*">${to.replace('/', '\\/')}<`));

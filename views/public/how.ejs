@@ -12,7 +12,7 @@
   <h1>How it works</h1>
   <p class="lead">How GURHA player ratings are made, what the levels mean, and how to appeal a rating.</p>
   <nav class="how-toc small" aria-label="On this page">
-    <a href="#committee">Who rates</a> · <a href="#scale">The rating scale</a> · <a href="#points">From points to a level</a> · <a href="#names">New level names</a> · <a href="#appeals">Appeals &amp; reevaluations</a>
+    <a href="#committee">Who rates</a> · <a href="#scale">The rating scale</a> · <a href="#points">From points to a level</a> · <a href="#rescore">The new points scale</a> · <a href="#caps">Team caps</a> · <a href="#names">New level names</a> · <a href="#appeals">Appeals &amp; reevaluations</a>
   </nav>
 </section>
 
@@ -58,8 +58,64 @@
       <% }) %>
     </tbody>
   </table></div>
-  <p><strong>Example:</strong> three committee members rate a player C2 Medium (7), C2 High (8) and C1/B2 Medium (10). The average is 8.33, which rounds to 8, so the player is <strong>C2</strong>. If the average were exactly 8.5 it would round up to 9: <strong>C1/B2</strong>.</p>
+  <p><strong>Example:</strong> three committee members rate a player C2 Medium (8), C2 High (9) and C1/B2 Medium (11). The average is 9.33, which rounds to 9, so the player is <strong>C2</strong>. If the average were exactly 9.5 it would round up to 10: <strong>C1/B2</strong>.</p>
+  <p>B1/A2 tops out at 15 and A is worth 20, so averages from 15.5 up to 17.4 still count as B1/A2; 17.5 and up is A.</p>
   <p>After reviewing the ratings, the committee can set a player's final level for the season.</p>
+</section>
+
+<section class="card how" id="rescore">
+  <h2>The new points scale (December 2026)</h2>
+  <p>The points for each level changed so that every level covers three whole points: D2 is 1–3, D1 4–6, C2 7–9, C1/B2 10–12 and B1/A2 13–15. Beginner stays 0 and A is now 20, to set the top players clearly apart.</p>
+  <div class="table-wrap"><table class="table how-rescore">
+    <thead><tr><th>Level</th><th>Before (Low / Medium / High)</th><th>Now (Low / Medium / High)</th></tr></thead>
+    <tbody>
+      <% bands.forEach(function (b) { const fmtPts = function (p) { return Object.keys(p).length === 1 ? String(p['']) : [p.L, p.M, p.H].join(' / '); }; %>
+        <tr><td><%- include('../partials/level', { level: b.level }) %></td><td><%= fmtPts(b.previousPoints) %></td><td><strong><%= fmtPts(b.points) %></strong></td></tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+  <h3>How existing ratings were affected</h3>
+  <ul>
+    <li>Every rating kept the <strong>level and Low/Medium/High</strong> the rater chose. Only the points were updated: a C2 Medium was 7 points and is now 8; an A was 15 and is now 20.</li>
+    <li>Each player's average was then recalculated from the new points, and their level comes from the new ranges above.</li>
+    <li>Most players moved up by about one point, so most kept the same level. A player can change level where the average sat near the edge of a range, or where A ratings are involved.</li>
+  </ul>
+  <% if (impact && impact.players) { %>
+    <p><strong><%= impact.players %></strong> rated player<%= impact.players === 1 ? '' : 's' %> were rescored. <strong><%= impact.changed %></strong> changed level<%= impact.avg_change !== null ? `; the average rating rose by ${fmt(impact.avg_change)} points` : '' %>.</p>
+    <% if (moves.length) { %>
+      <ul class="small">
+        <% moves.forEach(function (m) { %><li><%= m.n %> moved from <%= m.old_level %> to <%= m.new_level %></li><% }) %>
+      </ul>
+    <% } %>
+  <% } %>
+  <% if (changedPlayers.length) { %>
+    <details class="small">
+      <summary>Players whose level changed (raters and admins only)</summary>
+      <div class="table-wrap"><table class="table compact">
+        <thead><tr><th>Player</th><th>Season</th><th class="num">Before</th><th class="num">Now</th></tr></thead>
+        <tbody>
+          <% changedPlayers.forEach(function (x) { %>
+            <tr><td><a href="/players/<%= x.player_id %>"><%= x.last_name %>, <%= x.first_name %></a></td><td><%= x.season_name %></td>
+              <td class="num"><%= fmt(x.old_avg) %> <%= x.old_level %></td><td class="num"><%= fmt(x.new_avg) %> <%- include('../partials/level', { level: x.new_level }) %></td></tr>
+          <% }) %>
+        </tbody>
+      </table></div>
+    </details>
+  <% } %>
+</section>
+
+<section class="card how" id="caps">
+  <h2>Team caps</h2>
+  <p>A team's <strong>Score</strong> is the sum of its regular players' ratings (subs don't count). Each league has a cap of <strong><%= rosterSize %> × the middle points of its level</strong>, so a team of <%= rosterSize %> average players for the league lands right on the cap:</p>
+  <div class="table-wrap"><table class="table how-caps">
+    <thead><tr><th>League</th><th class="num">Middle points</th><th class="num">Cap</th></tr></thead>
+    <tbody>
+      <% bands.filter(function (b) { return b.mid > 0; }).forEach(function (b) { %>
+        <tr><td><%- include('../partials/level', { level: b.level }) %></td><td class="num"><%= b.mid %></td><td class="num"><%= rosterSize %> × <%= b.mid %> = <strong><%= rosterSize * b.mid %></strong></td></tr>
+      <% }) %>
+    </tbody>
+  </table></div>
+  <p class="small muted">Scores are green at or under the cap, yellow up to 5 over, orange up to 10 over and red beyond. Admins can set a different cap for a league.</p>
 </section>
 
 <section class="card how" id="names">

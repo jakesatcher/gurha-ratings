@@ -68,7 +68,7 @@
             <% } %>
           </td>
           <% cats.forEach(function (c) { %>
-            <td><input class="cell" type="number" inputmode="decimal" min="0" max="<%= levels.MAX_POINTS %>" step="0.5" name="r<%= i %>_s<%= c.id %>" value="<%= val(`r${i}_s${c.id}`) %>" aria-label="Row <%= i + 1 %> <%= c.name %>" data-cat="<%= c.id %>"></td>
+            <td><input class="cell" type="number" inputmode="decimal" min="0" max="<%= levels.MAX_POINTS %>" step="1" name="r<%= i %>_s<%= c.id %>" value="<%= val(`r${i}_s${c.id}`) %>" aria-label="Row <%= i + 1 %> <%= c.name %>" data-cat="<%= c.id %>"></td>
           <% }) %>
           <td class="nowrap" data-overall>—</td>
           <td><input class="cell-notes" name="r<%= i %>_notes" maxlength="4000" value="<%= val(`r${i}_notes`) %>" aria-label="Row <%= i + 1 %> comments"></td>

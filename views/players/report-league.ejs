@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1><%= league.name %></h1>
-    <p class="muted page-sub"><%= season.name %> · <%= league.teams.length %> teams · <%= league.cap !== null ? `cap ${fmt(league.cap)} points per team (allowance ${fmt(league.allowance)} × ${multiplier})` : 'no points limit set' %></p>
+    <p class="muted page-sub"><%= season.name %> · <%= league.teams.length %> teams · <% const ci = league.capInfo; %><%= ci ? (ci.source === 'override' ? `cap ${fmt(ci.cap)} points per team (set by an admin)` : `cap ${fmt(ci.cap)} points per team (${rosterSize} × ${ci.mid}, the middle points of ${ci.level})`) : 'no cap: the league name isn\'t a level' %></p>
   </div>
   <div class="actions">
     <a class="btn btn-small" href="/reports/export?league=<%= league.key %>">Export league</a>
@@ -15,8 +15,8 @@
   <form method="post" action="/admin/league-caps" class="card inline-form">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="division" value="<%= league.division || '' %>">
-    <label for="max-points"><strong>Allowance per team</strong> <span class="small muted">(<%= season.name %>; the cap is this × <%= multiplier %>; leave blank for no limit)</span></label>
-    <input id="max-points" name="max_points" type="number" min="0" step="0.01" inputmode="decimal" value="<%= league.allowance !== null ? league.allowance : '' %>">
+    <label for="max-points"><strong>Cap override</strong> <span class="small muted">(<%= season.name %>; points per team. Leave blank to use the automatic cap<%= ci && (ci.autoCap || ci.source === 'auto') ? `, ${fmt(ci.source === 'auto' ? ci.cap : ci.autoCap)}` : '' %>)</span></label>
+    <input id="max-points" name="max_points" type="number" min="0" step="0.01" inputmode="decimal" value="<%= ci && ci.source === 'override' ? ci.cap : '' %>">
     <button class="btn" type="submit">Save</button>
     <% if (league.cap !== null) { %><span class="small muted">Cap: <strong><%= fmt(league.cap) %></strong> points</span><% } %>
   </form>
@@ -27,7 +27,7 @@
   <span class="team-score score-yellow"><strong>Yellow</strong></span> up to 5 over ·
   <span class="team-score score-orange"><strong>Orange</strong></span> 5–10 over ·
   <span class="team-score score-red"><strong>Red</strong></span> more than 10 over.
-  Score is the sum of the regular players' final ratings (subs don't count; unrated players count 0).
+  Score is the sum of the regular players' final ratings (subs don't count; unrated players count 0). Avg per player is over rated regular players.
 </p>
 
 <div class="team-grid">
@@ -35,6 +35,7 @@
     <a class="team-card" href="/reports/teams?team=<%= t.id %>">
       <span class="team-name"><%= t.name %></span>
       <span class="team-meta small"><%= t.counted %> players<%= t.unrated ? ` · ${t.unrated} unrated` : '' %></span>
+      <span class="team-avg small">Avg per player <strong><%= t.avgPerPlayer === null ? '—' : fmt(t.avgPerPlayer) %></strong><%= t.avgPerPlayer !== null ? ' ' : '' %><% if (t.avgPerPlayer !== null) { %><%- include('../partials/level', { level: levels.levelForScore(t.avgPerPlayer) }) %><% } %></span>
       <%- include('../partials/progress', { done: t.stats.rated, total: t.stats.players }) %>
       <span class="league-foot">
         <%- include('../partials/team-score', { s: t }) %>

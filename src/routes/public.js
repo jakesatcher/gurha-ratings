@@ -102,8 +102,29 @@ router.get('/player/:id', searchLimiter, async (req, res) => {
 });
 
 // How ratings work: who rates, the scale, how points become a level, and the level names.
-router.get('/how-it-works', (req, res) => {
-  res.render('public/how', { title: 'How it works', bands: levels.BANDS, bounds: levels.BOUNDS, maxPoints: levels.MAX_POINTS, stepNames: levels.STEP_NAMES });
+router.get('/how-it-works', async (req, res) => {
+  // How the December 2026 rescoring affected rated players (counts for everyone; names for raters/admins).
+  const impact = await db.one(
+    `SELECT count(*)::int AS players, count(*) FILTER (WHERE new_level IS DISTINCT FROM old_level)::int AS changed,
+            round(avg(new_avg - old_avg), 2) AS avg_change
+       FROM rescore_2026_12 WHERE new_avg IS NOT NULL`
+  );
+  const moves = await db.many(
+    `SELECT old_level, new_level, count(*)::int AS n FROM rescore_2026_12
+      WHERE new_avg IS NOT NULL AND new_level IS DISTINCT FROM old_level GROUP BY old_level, new_level ORDER BY n DESC`
+  );
+  const changedPlayers = req.user && req.user.canRate
+    ? await db.many(
+        `SELECT x.*, p.first_name, p.last_name, s.name AS season_name FROM rescore_2026_12 x
+           JOIN players p ON p.id = x.player_id JOIN seasons s ON s.id = x.season_id
+          WHERE x.new_level IS DISTINCT FROM x.old_level AND x.new_avg IS NOT NULL
+          ORDER BY s.id DESC, lower(p.last_name), lower(p.first_name) LIMIT 500`
+      )
+    : [];
+  res.render('public/how', {
+    title: 'How it works', bands: levels.BANDS, bounds: levels.BOUNDS, maxPoints: levels.MAX_POINTS, stepNames: levels.STEP_NAMES,
+    rosterSize: require('../lib/teamscore').ROSTER_SIZE, impact, moves, changedPlayers,
+  });
 });
 
 // "Contest rating" was renamed "Appeal rating"; old links still work.
