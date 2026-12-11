@@ -19,6 +19,7 @@
     </span>
     <span class="player-score"><%- include('level', { level: s.level }) %></span>
   </a>
+  <% if (locals.editHref) { %><a class="btn btn-small" href="<%= editHref %>">Edit</a><% } %>
   <% if (rated) { %>
     <span class="rated-mark" title="You rated this player">✓<span class="hide-sm"> Rated</span></span>
   <% } else if (currentUser.canRate && p.active && season.ratings_open) { %>

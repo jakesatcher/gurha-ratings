@@ -6,8 +6,8 @@
     <dl class="dl">
       <dt>Name</dt><dd><%= currentUser.name %></dd>
       <dt>Email</dt><dd><%= currentUser.email %></dd>
-      <dt>Role</dt><dd><%= ({ admin: 'Admin', rater: 'Rater', viewer: 'Viewer (view only)' })[currentUser.role] %></dd>
-      <dt>Two-step</dt><dd><%= currentUser.mfa_method === 'totp' ? 'Authenticator app' : 'Email codes' %> · <a href="/mfa/setup">Change</a></dd>
+      <dt>Role</dt><dd><%= ({ admin: 'Admin', rater: 'Rater', player: 'Player (read only)', captain: 'Captain' })[currentUser.role] %></dd>
+      <% if (currentUser.role !== 'player') { %><dt>Two-step</dt><dd><%= currentUser.mfa_method === 'totp' ? 'Authenticator app' : currentUser.mfa_method === 'email' ? 'Email codes' : 'Not set up' %> · <a href="/mfa/setup">Change</a></dd><% } %>
     </dl>
   </section>
   <% if (currentUser.role === 'admin') { %>

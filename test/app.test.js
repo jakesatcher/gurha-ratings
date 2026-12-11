@@ -39,7 +39,7 @@ test('access request → admin approval → MFA → rating once → duplicate er
   const anon = h.request.agent(app);
   const reg = await anon.get('/register');
   const r = await anon.post('/register').type('form').send({
-    _csrf: h.csrfFrom(reg.text), name: 'Riley Rater', email: 'Riley@Test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', requested_role: 'rater',
+    _csrf: h.csrfFrom(reg.text), name: 'Riley Rater', email: 'Riley@Test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', account_type: 'rater',
   });
   assert.strictEqual(r.status, 200);
   assert.match(r.text, /Request submitted/);
@@ -361,7 +361,7 @@ test('bulk merge of exact matches cleans up records created before identity matc
   assert.deepStrictEqual(left[0].ids, ['se:79249232', 'se:79380718']);
 });
 
-test('viewer role: request, approve, browse everything, but never rate or modify', async () => {
+test('player accounts: sign up, confirm email, no 2FA, browse everything read-only', async () => {
   await h.createUser({ email: 'v-admin@test.com', name: 'View Admin', role: 'admin' });
   const admin = await h.login(app, 'v-admin@test.com');
 
@@ -370,67 +370,137 @@ test('viewer role: request, approve, browse everything, but never rate or modify
   const vic = await h.db.one(`SELECT id FROM players WHERE last_name = 'Viewable'`);
   await h.post(admin, `/players/${vic.id}/rate`, fullRating());
 
-  // Request access: role choice required
+  // Sign up as a player: no approval, just confirm the email
   const anon = h.request.agent(app);
   const reg = await anon.get('/register');
-  assert.match(reg.text, /name="requested_role" value="rater"/);
-  assert.match(reg.text, /name="requested_role" value="viewer"/);
-  const noRole = await anon.post('/register').type('form').send({
-    _csrf: h.csrfFrom(reg.text), name: 'Val Viewer', email: 'val@test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47',
+  assert.match(reg.text, /name="account_type" value="player"/);
+  assert.match(reg.text, /name="account_type" value="rater"/);
+  const before = h.mailer.outbox.length;
+  const signup = await anon.post('/register').type('form').send({
+    _csrf: h.csrfFrom(reg.text), name: 'Val Player', email: 'val@test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', account_type: 'player',
   });
-  assert.strictEqual(noRole.status, 422);
-  assert.match(noRole.text, /Choose Rater or Viewer access/);
-  await anon.post('/register').type('form').send({
-    _csrf: h.csrfFrom(reg.text), name: 'Val Viewer', email: 'val@test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', requested_role: 'viewer',
-  });
+  assert.match(signup.text, /Check your email/);
   const val = await h.db.one(`SELECT * FROM users WHERE email = 'val@test.com'`);
-  assert.deepStrictEqual([val.role, val.requested_role, val.status], ['viewer', 'viewer', 'pending']);
-  const alert = [...h.mailer.outbox].reverse().find((m) => /Access request: Val Viewer/.test(m.subject));
-  assert.match(alert.text, /requested Viewer \(view only\) access/);
+  assert.deepStrictEqual([val.role, val.status], ['player', 'unverified']);
+  assert.ok(!h.mailer.outbox.slice(before).some((m) => /Access request/.test(m.subject)), 'no admin approval needed');
+  // Can't sign in until the email is confirmed
+  const lp = await anon.get('/login');
+  const early = await anon.post('/login').type('form').send({ _csrf: h.csrfFrom(lp.text), email: 'val@test.com', password: 'Slapshot!Goal47' });
+  assert.match(early.text, /Confirm your email first/);
+  // A bad or reused link does nothing
+  assert.strictEqual((await anon.get('/verify-email?token=nope')).status, 400);
+  const mail = h.mailer.outbox.slice(before).find((m) => m.to === 'val@test.com' && /Confirm your GURHA Ratings account/.test(m.subject));
+  const link = /(\/verify-email\?token=[A-Za-z0-9_-]+)/.exec(mail.text)[1];
+  const verified = await anon.get(link);
+  assert.strictEqual(verified.headers.location, '/players', 'signed straight in');
+  assert.strictEqual((await h.db.one(`SELECT status FROM users WHERE id = $1`, [val.id])).status, 'approved');
+  assert.strictEqual((await anon.get(link)).status, 400, 'links are single-use');
 
-  // Admin sees the request and approves as a viewer
-  const users = await admin.get('/admin/users');
-  assert.match(users.text, /Requested:<\/strong> Viewer access/);
-  assert.match(users.text, /Approve as Viewer/);
-  await h.post(admin, `/admin/users/${val.id}/approve-viewer`, {}, '/admin/users');
-  assert.strictEqual((await h.db.one('SELECT role, status FROM users WHERE id = $1', [val.id])).status, 'approved');
-  const approved = [...h.mailer.outbox].reverse().find((m) => m.to === 'val@test.com' && /approved/.test(m.subject));
-  assert.match(approved.text, /Viewer access/);
+  // Signing in later: password only, no second factor
+  const player = h.request.agent(app);
+  const lp2 = await player.get('/login');
+  const login = await player.post('/login').type('form').send({ _csrf: h.csrfFrom(lp2.text), email: 'val@test.com', password: 'Slapshot!Goal47' });
+  assert.strictEqual(login.headers.location, '/players');
 
-  // Viewer can browse leagues, teams, players and ratings
-  const viewer = await h.login(app, 'val@test.com', 'Slapshot!Goal47');
-  const leagues = await viewer.get('/players');
+  // Read-only: can browse leagues, teams, players and ratings
+  const leagues = await player.get('/players');
   assert.strictEqual(leagues.status, 200);
   assert.match(leagues.text, /league-crest">D2</);
   assert.doesNotMatch(leagues.text, /By you|You've rated|haven't rated/);
   const owls = await h.db.one(`SELECT id FROM teams WHERE name = 'Owls'`);
-  const team = await viewer.get(`/teams/${owls.id}`);
+  const team = await player.get(`/teams/${owls.id}`);
   assert.match(team.text, /Viewable, Vic/);
   assert.doesNotMatch(team.text, /\/rate"/, 'no Rate buttons');
-  const playerPage = await viewer.get(`/players/${vic.id}`);
+  assert.doesNotMatch(team.text, /roster\/new|Make captain/, 'no roster or captain tools');
+  const playerPage = await player.get(`/players/${vic.id}`);
   assert.match(playerPage.text, /Submitted ratings/);
   assert.match(playerPage.text, /8\.00/, 'sees the average');
   assert.doesNotMatch(playerPage.text, /Rate this player|Edit player|Edit rating/);
-  assert.match((await viewer.get('/players?q=vic')).text, /Viewable, Vic/);
-  assert.strictEqual((await viewer.get(`/reports/teams?team=${owls.id}`)).status, 200);
+  assert.strictEqual((await player.get(`/reports/teams?team=${owls.id}`)).status, 200);
 
-  // …but can't rate or reach admin
-  const rateForm = await viewer.get(`/players/${vic.id}/rate`);
+  // …but can't rate, edit rosters or reach admin
+  const rateForm = await player.get(`/players/${vic.id}/rate`);
   assert.strictEqual(rateForm.status, 403);
-  assert.match(rateForm.text, /Viewer access/);
-  assert.strictEqual((await h.post(viewer, `/players/${vic.id}/rate`, fullRating())).status, 403);
+  assert.match(rateForm.text, /Player accounts can see ratings/);
+  assert.strictEqual((await h.post(player, `/players/${vic.id}/rate`, fullRating())).status, 403);
   assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE player_id = $1', [vic.id])).n, 1);
-  assert.strictEqual((await viewer.get('/admin')).status, 403);
-  assert.strictEqual((await h.post(viewer, '/admin/players', { first_name: 'X', last_name: 'Y' })).status, 403);
-  const account = await viewer.get('/account');
-  assert.match(account.text, /Viewer \(view only\)/);
-  assert.doesNotMatch(account.text, /My ratings/);
+  assert.strictEqual((await player.get('/admin')).status, 403);
+  assert.strictEqual((await player.get(`/teams/${owls.id}/roster/new`)).status, 403);
+  const account = await player.get('/account');
+  assert.match(account.text, /Player \(read only\)/);
+  assert.doesNotMatch(account.text, /Two-step/);
 
   // Admin can switch roles both ways
   await h.post(admin, `/admin/users/${val.id}/make-rater`, {}, '/admin/users');
-  assert.strictEqual((await viewer.get(`/players/${vic.id}/rate`)).status, 200, 'takes effect on the next request');
-  await h.post(admin, `/admin/users/${val.id}/make-viewer`, {}, '/admin/users');
-  assert.strictEqual((await viewer.get(`/players/${vic.id}/rate`)).status, 403);
+  assert.strictEqual((await player.get(`/players/${vic.id}/rate`)).status, 200, 'takes effect on the next request');
+  await h.post(admin, `/admin/users/${val.id}/make-player`, {}, '/admin/users');
+  assert.strictEqual((await player.get(`/players/${vic.id}/rate`)).status, 403);
+});
+
+test('captains: assigned by a rater, add and edit names and numbers on their own team only', async () => {
+  await h.createUser({ email: 'cp-admin@test.com', name: 'CP Admin', role: 'admin' });
+  const admin = await h.login(app, 'cp-admin@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Rick', last_name: 'Roster', team: 'Cap Team', division: 'C2', jersey_number: '7' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Ollie', last_name: 'Other', team: 'Other Team', division: 'C2', jersey_number: '9' }, '/admin/players/new');
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Cap Team'`);
+  const other = await h.db.one(`SELECT id FROM teams WHERE name = 'Other Team'`);
+  const rick = await h.db.one(`SELECT id FROM players WHERE last_name = 'Roster'`);
+  const ollie = await h.db.one(`SELECT id FROM players WHERE last_name = 'Other'`);
+  await h.post(admin, `/players/${rick.id}/rate`, fullRating());
+  await h.createUser({ email: 'cp-rater@test.com', name: 'CP Rater' });
+  const rater = await h.login(app, 'cp-rater@test.com');
+  const cap = await h.createUser({ email: 'cap@test.com', name: 'Cathy Captain', role: 'player' });
+
+  // A rater makes a registered player the captain
+  assert.match((await rater.get(`/teams/${team.id}`)).text, /Make captain/);
+  await h.post(rater, `/teams/${team.id}/captain`, { action: 'add', email: 'nobody@test.com' }, `/teams/${team.id}`);
+  assert.strictEqual((await h.db.one('SELECT role FROM users WHERE id = $1', [cap.id])).role, 'player');
+  await h.post(rater, `/teams/${team.id}/captain`, { action: 'add', email: 'CAP@test.com' }, `/teams/${team.id}`);
+  const after = await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [cap.id]);
+  assert.deepStrictEqual([after.role, after.captain_team_id], ['captain', team.id]);
+  assert.ok(h.mailer.outbox.some((m) => m.to === 'cap@test.com' && /captain of Cap Team/.test(m.subject)));
+  // Players can't assign captains; raters/admins can't be made captain
+  const pl = await h.createUser({ email: 'cp-player@test.com', name: 'CP Player', role: 'player' });
+  const plAgent = await h.login(app, 'cp-player@test.com');
+  assert.strictEqual((await h.post(plAgent, `/teams/${team.id}/captain`, { action: 'add', email: 'cp-player@test.com' })).status, 403);
+  await h.post(rater, `/teams/${team.id}/captain`, { action: 'add', email: 'cp-rater@test.com' }, `/teams/${team.id}`);
+  assert.strictEqual((await h.db.one(`SELECT role FROM users WHERE email = 'cp-rater@test.com'`)).role, 'rater');
+
+  // The captain (who uses 2FA) can add a player and edit names and numbers on their team
+  const captain = await h.login(app, 'cap@test.com');
+  const teamPage = (await captain.get(`/teams/${team.id}`)).text;
+  assert.match(teamPage, new RegExp(`href="/teams/${team.id}/roster/new"`));
+  assert.match(teamPage, new RegExp(`href="/teams/${team.id}/roster/${rick.id}/edit">Edit`));
+  assert.doesNotMatch(teamPage, /\/rate"/, 'captains still cannot rate');
+  const add = await h.post(captain, `/teams/${team.id}/roster`, { first_name: 'Nina', last_name: 'Newbie', jersey_number: '#23' }, `/teams/${team.id}/roster/new`);
+  assert.strictEqual(add.status, 302);
+  const nina = await h.db.one(`SELECT p.id, tr.jersey_number, tr.is_sub FROM players p JOIN season_players sp ON sp.player_id = p.id JOIN team_rosters tr ON tr.season_player_id = sp.id WHERE p.last_name = 'Newbie'`);
+  assert.deepStrictEqual([nina.jersey_number, nina.is_sub], ['23', false]);
+  const dup = await h.post(captain, `/teams/${team.id}/roster`, { first_name: 'Nina', last_name: 'Newbie' }, `/teams/${team.id}/roster/new`);
+  assert.match(dup.text, /already on Cap Team/);
+
+  const edit = await h.post(captain, `/teams/${team.id}/roster/${rick.id}`, { first_name: 'Richard', last_name: 'Roster', jersey_number: '17' }, `/teams/${team.id}/roster/${rick.id}/edit`);
+  assert.match((await captain.get(edit.headers.location.split('#')[0])).text, /Saved: name Rick Roster → Richard Roster; number #7 → #17/);
+  const rickNow = await h.db.one(`SELECT p.first_name, tr.jersey_number FROM players p JOIN season_players sp ON sp.player_id = p.id JOIN team_rosters tr ON tr.season_player_id = sp.id WHERE p.id = $1`, [rick.id]);
+  assert.deepStrictEqual([rickNow.first_name, rickNow.jersey_number], ['Richard', '17']);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE player_id = $1', [rick.id])).n, 1, 'ratings untouched');
+  // Bad input is refused
+  assert.strictEqual((await h.post(captain, `/teams/${team.id}/roster/${rick.id}`, { first_name: '', last_name: 'X', jersey_number: '1' }, `/teams/${team.id}/roster/${rick.id}/edit`)).status, 422);
+
+  // Not another team, not another team's player, not ratings
+  assert.strictEqual((await captain.get(`/teams/${other.id}/roster/new`)).status, 403);
+  assert.strictEqual((await h.post(captain, `/teams/${other.id}/roster/${ollie.id}`, { first_name: 'Hacked', last_name: 'Name' })).status, 403);
+  assert.strictEqual((await h.post(captain, `/teams/${team.id}/roster/${ollie.id}`, { first_name: 'Hacked', last_name: 'Name' })).status, 404);
+  assert.strictEqual((await h.db.one('SELECT first_name FROM players WHERE id = $1', [ollie.id])).first_name, 'Ollie');
+  assert.strictEqual((await captain.get(`/players/${rick.id}/rate`)).status, 403);
+  const r = await h.db.one('SELECT id FROM ratings WHERE player_id = $1', [rick.id]);
+  assert.strictEqual((await h.post(captain, `/admin/ratings/${r.id}`, fullRating({ admin_reason: 'x' }))).status, 403);
+
+  // Removing the captain makes them a player again
+  await h.post(rater, `/teams/${team.id}/captain`, { action: 'remove', user_id: String(cap.id) }, `/teams/${team.id}`);
+  assert.deepStrictEqual(Object.values(await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [cap.id])), ['player', null]);
+  assert.strictEqual((await captain.get(`/teams/${team.id}/roster/new`)).status, 403);
+  assert.ok(pl);
 });
 
 test('paper forms: admin prints a multi-player sheet and enters it; paper raters cannot sign in', async () => {
@@ -553,7 +623,7 @@ test('paper forms: admin prints a multi-player sheet and enters it; paper raters
   // The paper rater later requests an account with the same email: same record, ratings kept
   const reg = await anon.get('/register');
   const r = await anon.post('/register').type('form').send({
-    _csrf: h.csrfFrom(reg.text), name: 'Paula Pen', email: 'paula@test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', requested_role: 'rater',
+    _csrf: h.csrfFrom(reg.text), name: 'Paula Pen', email: 'paula@test.com', password: 'Slapshot!Goal47', password_confirm: 'Slapshot!Goal47', account_type: 'rater',
   });
   assert.strictEqual(r.status, 200);
   const after = await h.db.one(`SELECT id, can_login, status FROM users WHERE email = 'paula@test.com'`);
@@ -788,7 +858,7 @@ test('raters add unlisted players to a team, rate them, and admins merge them in
   assert.match((await admin.get(`/reports/export.csv?team=${team.id}`)).text, /"#12, Unlisted \(Added\)",12,20\.00/);
 
   // Viewers can't add
-  await h.createUser({ email: 'ul-viewer@test.com', name: 'UL Viewer', role: 'viewer' });
+  await h.createUser({ email: 'ul-viewer@test.com', name: 'UL Viewer', role: 'player' });
   const viewer = await h.login(app, 'ul-viewer@test.com');
   assert.strictEqual((await viewer.get(url)).status, 403);
   assert.doesNotMatch((await viewer.get(`/teams/${team.id}`)).text, /Add unlisted player/);
@@ -853,7 +923,7 @@ test('Players tab: "All unrated players" lists everyone with no ratings yet', as
   const rated = await h.db.one(`SELECT id FROM players WHERE last_name = 'Ratedone'`);
   await h.post(admin, `/players/${rated.id}/rate`, fullRating());
 
-  await h.createUser({ email: 'unr-viewer@test.com', name: 'Unr Viewer', role: 'viewer' });
+  await h.createUser({ email: 'unr-viewer@test.com', name: 'Unr Viewer', role: 'player' });
   for (const who of [admin, await h.login(app, 'unr-viewer@test.com')]) {
     assert.match((await who.get('/players')).text, /href="\/players\?status=none">All unrated players/);
     const list = await who.get('/players?status=none');
@@ -979,7 +1049,7 @@ test('third review: an admin closes it when no changes are needed; it reopens if
   assert.match((await admin.get(`/players/${p.id}`)).text, /Close review: no changes/);
   assert.match((await raters[0].get(`/players/${p.id}`)).text, /Close review: no changes/, 'raters can close it too');
   assert.match((await raters[0].get('/reviews/third')).text, /Review, Trey[\s\S]*Close review: no changes/);
-  await h.createUser({ email: 'tr-viewer@test.com', name: 'TR Viewer', role: 'viewer' });
+  await h.createUser({ email: 'tr-viewer@test.com', name: 'TR Viewer', role: 'player' });
   const viewer = await h.login(app, 'tr-viewer@test.com');
   assert.doesNotMatch((await viewer.get(`/players/${p.id}`)).text, /Close review/);
   assert.strictEqual((await h.post(viewer, `/reviews/players/${p.id}/third-review`, { action: 'close' })).status, 403);

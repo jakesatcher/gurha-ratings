@@ -62,7 +62,7 @@ function code({ code: c, purpose, minutes }) {
 // ---------- Access requests ----------
 
 function accessRequested({ name, email, note, pendingCount, repeat = false, previousStatus = null, requestedRole = 'rater' }) {
-  const roleLabel = requestedRole === 'viewer' ? 'Viewer (view only)' : 'Rater';
+  const roleLabel = requestedRole === 'player' ? 'Player (read only)' : 'Rater';
   const again = repeat ? (previousStatus === 'rejected' ? ' again (previously not approved)' : ' again (still waiting)') : '';
   return {
     kind: 'access_requested',
@@ -82,18 +82,18 @@ function accessRequested({ name, email, note, pendingCount, repeat = false, prev
 }
 
 function accessApproved({ name, role = 'rater' }) {
-  const viewer = role === 'viewer';
+  const viewer = role === 'player' || role === 'captain';
   const what = viewer
-    ? 'You have <strong>Viewer</strong> access: you can browse every league, team and player and see their ratings.'
+    ? 'You have <strong>Player</strong> access: you can browse every league, team and player and see their ratings.'
     : role === 'admin'
       ? 'You have <strong>Admin</strong> access.'
       : 'You have <strong>Rater</strong> access: you can browse every league, team and player and submit ratings.';
   return {
     kind: 'access_approved',
     subject: "You're approved for GURHA Ratings",
-    text: `Hi ${name},\n\nYour ${viewer ? 'Viewer' : role === 'admin' ? 'Admin' : 'Rater'} access to GURHA Ratings has been approved. Sign in at ${config.appUrl}/login\n\nOn your first sign-in you'll set up two-step verification (an authenticator app or email codes).${viewer ? '' : '\n\nRate what you see — not what you think.'}`,
+    text: `Hi ${name},\n\nYour ${viewer ? 'Player' : role === 'admin' ? 'Admin' : 'Rater'} access to GURHA Ratings has been approved. Sign in at ${config.appUrl}/login\n\nOn your first sign-in you'll set up two-step verification (an authenticator app or email codes).${viewer ? '' : '\n\nRate what you see — not what you think.'}`,
     html: layout({
-      preheader: `Your ${viewer ? 'viewer' : role === 'admin' ? 'admin' : 'rater'} access is ready.`,
+      preheader: `Your ${viewer ? 'player' : role === 'admin' ? 'admin' : 'rater'} access is ready.`,
       heading: "You're approved!",
       body:
         p(`Hi ${esc(name)},`) +
@@ -163,6 +163,44 @@ function appealReply({ name, playerName, body, appealMessage, appealDate, adminN
   };
 }
 
+// ---------- Player accounts ----------
+
+function verifyEmail({ name, link, hours }) {
+  return {
+    kind: 'verify_email',
+    subject: 'Confirm your GURHA Ratings account',
+    text: `Hi ${name},\n\nConfirm your email to finish creating your GURHA Ratings player account (link valid for ${hours} hours):\n${link}\n\nIf you didn't sign up, ignore this email.`,
+    html: layout({
+      preheader: 'One click to finish creating your account.',
+      heading: 'Confirm your email',
+      body:
+        p(`Hi ${esc(name)},`) +
+        p('Confirm your email to finish creating your GURHA Ratings player account.') +
+        button(link, 'Confirm email') +
+        p(`This link is valid for <strong>${hours} hours</strong>.`) +
+        p(`<span style="color:#64748b;font-size:13px">If the button doesn't work, paste this into your browser:<br>${esc(link)}</span>`) +
+        p("<span style=\"color:#64748b;font-size:13px\">Didn't sign up? Ignore this email and no account will be created.</span>"),
+    }),
+  };
+}
+
+function captainAssigned({ name, team, assignedBy }) {
+  return {
+    kind: 'captain_assigned',
+    subject: `You're now captain of ${team} on GURHA Ratings`,
+    text: `Hi ${name},\n\n${assignedBy} made you the captain of ${team} on GURHA Ratings. You can now add players to ${team} and edit their names and numbers from the team page: ${config.appUrl}/login\n\nCaptain accounts use two-step verification, so you'll set it up at your next sign-in.`,
+    html: layout({
+      preheader: `You can now manage the ${team} roster.`,
+      heading: 'You are team captain',
+      body:
+        p(`Hi ${esc(name)},`) +
+        p(`${esc(assignedBy)} made you the captain of <strong>${esc(team)}</strong>. You can now add players to the team and edit their names and numbers from the team page. Ratings can only be changed by the committee.`) +
+        button(`${config.appUrl}/login`, 'Sign in') +
+        p("Captain accounts use two-step verification, so you'll set it up at your next sign-in."),
+    }),
+  };
+}
+
 // ---------- Password & security ----------
 
 function passwordReset({ link }) {
@@ -214,4 +252,4 @@ function test({ name }) {
   };
 }
 
-module.exports = { layout, ratingContest, appealReply, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };
+module.exports = { layout, ratingContest, appealReply, verifyEmail, captainAssigned, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };

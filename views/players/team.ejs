@@ -8,6 +8,7 @@
   <div class="actions">
     <a class="btn btn-small" href="/reports/teams?team=<%= team.id %>">Team summary</a>
     <% if (currentUser.canRate && season.ratings_open) { %><a class="btn btn-small" href="/teams/<%= team.id %>/add-player">+ Add unlisted player</a><% } %>
+    <% if (canManageRoster) { %><a class="btn btn-small" href="/teams/<%= team.id %>/roster/new">+ Add player</a><% } %>
     <% if (currentUser.role === 'admin') { %>
     <form method="post" action="/admin/paper/forms" class="inline">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -30,14 +31,14 @@
 <% if (!players.length) { %><div class="card center"><p>No players on this team yet.</p></div><% } %>
 <ul class="player-list">
   <% regulars.forEach(function (p) { %>
-    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true }) %>
+    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
   <% }) %>
 </ul>
 <% if (subs.length) { %>
   <h2 class="section-title">Subs</h2>
   <ul class="player-list">
     <% subs.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
     <% }) %>
   </ul>
 <% } %>
@@ -46,9 +47,40 @@
   <p class="small muted">Not on the roster, or not wearing their rostered number. These don't count toward the team Score.</p>
   <ul class="player-list">
     <% added.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
     <% }) %>
   </ul>
+<% } %>
+<% if (canManageRoster && players.length) { %>
+  <p class="small muted">Captain tools: use <strong>Edit</strong> next to a player to change their name or number on <%= team.name %>.</p>
+<% } %>
+
+<% if (currentUser.canRate || captains.length) { %>
+<section class="card" id="captain">
+  <h2>Team captain</h2>
+  <% if (captains.length) { %>
+    <ul class="list">
+      <% captains.forEach(function (c) { %>
+        <li><strong><%= c.name %></strong><% if (currentUser.canRate) { %> <span class="small muted"><%= c.email %></span>
+          <form method="post" action="/teams/<%= team.id %>/captain" class="inline" data-confirm="Remove <%= c.name %> as captain of <%= team.name %>?">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="action" value="remove">
+            <input type="hidden" name="user_id" value="<%= c.id %>">
+            <button class="btn btn-small" type="submit">Remove</button>
+          </form><% } %></li>
+      <% }) %>
+    </ul>
+  <% } else { %><p class="muted small">No captain yet.</p><% } %>
+  <% if (currentUser.canRate) { %>
+    <form method="post" action="/teams/<%= team.id %>/captain" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="action" value="add">
+      <input type="email" name="email" maxlength="200" required placeholder="Player's account email" aria-label="Captain's account email">
+      <button class="btn btn-small" type="submit">Make captain</button>
+    </form>
+    <p class="small muted">The player needs a player account first. Captains can add players to <%= team.name %> and edit their names and numbers, but not ratings.</p>
+  <% } %>
+</section>
 <% } %>
 <div class="feed-ad"><%- include('../partials/ad', { slot: 'feed' }) %></div>
 <%- include('../partials/foot') %>

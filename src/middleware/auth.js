@@ -5,10 +5,16 @@ const db = require('../db');
 async function loadUser(req, res, next) {
   res.locals.currentUser = null;
   if (req.session && req.session.userId) {
-    const user = await db.one('SELECT id, email, name, role, status, mfa_method, notify_access_requests, can_login FROM users WHERE id = $1', [req.session.userId]);
+    const user = await db.one(
+      'SELECT id, email, name, role, status, mfa_method, notify_access_requests, can_login, captain_team_id FROM users WHERE id = $1',
+      [req.session.userId]
+    );
     if (user && user.status === 'approved' && user.can_login) {
-      // Viewers can see everything but can't rate; raters and admins can.
+      // Players (and captains) can see everything but can't rate; raters and admins can. Captains can
+      // also add and edit names and numbers on their own team.
       user.canRate = user.role === 'admin' || user.role === 'rater';
+      user.isPlayer = user.role === 'player' || user.role === 'captain';
+      user.isCaptain = user.role === 'captain' && Boolean(user.captain_team_id);
       req.user = user;
       res.locals.currentUser = user;
     } else {
@@ -38,7 +44,7 @@ function requireAuth(req, res, next) {
 function requireRater(req, res, next) {
   if (!req.user) return requireAuth(req, res, next);
   if (req.user.canRate) return next();
-  return res.status(403).render('error', { title: 'View-only access', message: 'Your account has Viewer access, so you can see ratings but not submit them. Ask an admin if you need Rater access.' });
+  return res.status(403).render('error', { title: 'Read-only access', message: 'Player accounts can see ratings but not submit or change them. Ask an admin if you need Rater access.' });
 }
 
 function requireAdmin(req, res, next) {

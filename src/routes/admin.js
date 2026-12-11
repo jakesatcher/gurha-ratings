@@ -73,8 +73,9 @@ router.get('/', async (req, res) => {
 
 router.get('/users', async (req, res) => {
   const users = await db.many(
-    `SELECT u.*, a.name AS approved_by_name, (SELECT count(*) FROM ratings r WHERE r.rater_id = u.id)::int AS rating_count
-       FROM users u LEFT JOIN users a ON a.id = u.approved_by
+    `SELECT u.*, a.name AS approved_by_name, (SELECT count(*) FROM ratings r WHERE r.rater_id = u.id)::int AS rating_count,
+            ct.name AS captain_team_name
+       FROM users u LEFT JOIN users a ON a.id = u.approved_by LEFT JOIN teams ct ON ct.id = u.captain_team_id
       WHERE u.can_login -- paper raters (no login) are listed under Admin → Paper forms
       ORDER BY CASE u.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, lower(u.name)`
   );
@@ -95,16 +96,16 @@ router.post('/users/:id/:action', async (req, res) => {
   switch (action) {
     case 'approve':
     case 'approve-rater':
-    case 'approve-viewer': {
+    case 'approve-player': {
       // Approving an admin keeps them an admin; otherwise use the chosen (or requested) role.
-      const role = target.role === 'admin' ? 'admin' : action === 'approve-viewer' ? 'viewer' : action === 'approve-rater' ? 'rater' : target.role;
-      await db.query(`UPDATE users SET status = 'approved', role = $1, approved_by = $2, approved_at = now(), updated_at = now() WHERE id = $3`, [
+      const role = target.role === 'admin' ? 'admin' : action === 'approve-player' ? 'player' : action === 'approve-rater' ? 'rater' : target.role;
+      await db.query(`UPDATE users SET status = 'approved', role = $1, requested_role = NULL, approved_by = $2, approved_at = now(), updated_at = now() WHERE id = $3`, [
         role,
         req.user.id,
         target.id,
       ]);
       mailer.sendQuietly({ to: target.email, userId: target.id, ...emails.accessApproved({ name: target.name, role }) });
-      req.flash('success', `${target.name} approved as ${{ admin: 'an admin', rater: 'a rater', viewer: 'a viewer' }[role]}.`);
+      req.flash('success', `${target.name} approved as ${{ admin: 'an admin', rater: 'a rater', player: 'a player', captain: 'a captain' }[role]}.`);
       break;
     }
     case 'reject':
@@ -127,7 +128,7 @@ router.post('/users/:id/:action', async (req, res) => {
       req.flash('success', `${target.name} re-enabled.`);
       break;
     case 'make-admin':
-      await db.query(`UPDATE users SET role = 'admin', updated_at = now() WHERE id = $1`, [target.id]);
+      await db.query(`UPDATE users SET role = 'admin', captain_team_id = NULL, requested_role = NULL, updated_at = now() WHERE id = $1`, [target.id]);
       req.flash('success', `${target.name} is now an admin.`);
       break;
     case 'make-rater':
@@ -135,16 +136,16 @@ router.post('/users/:id/:action', async (req, res) => {
         req.flash('error', 'You cannot remove your own admin role or the last admin.');
         break;
       }
-      await db.query(`UPDATE users SET role = 'rater', updated_at = now() WHERE id = $1`, [target.id]);
+      await db.query(`UPDATE users SET role = 'rater', captain_team_id = NULL, requested_role = NULL, updated_at = now() WHERE id = $1`, [target.id]);
       req.flash('success', `${target.name} is now a rater.`);
       break;
-    case 'make-viewer':
+    case 'make-player':
       if (self || isLastAdmin) {
         req.flash('error', 'You cannot remove your own admin role or the last admin.');
         break;
       }
-      await db.query(`UPDATE users SET role = 'viewer', updated_at = now() WHERE id = $1`, [target.id]);
-      req.flash('success', `${target.name} is now a viewer (view only).`);
+      await db.query(`UPDATE users SET role = 'player', captain_team_id = NULL, updated_at = now() WHERE id = $1`, [target.id]);
+      req.flash('success', `${target.name} is now a player (read only).`);
       break;
     case 'reset-mfa':
       await db.query(`UPDATE users SET mfa_method = NULL, totp_secret_enc = NULL, updated_at = now() WHERE id = $1`, [target.id]);

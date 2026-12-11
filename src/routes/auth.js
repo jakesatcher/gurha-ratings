@@ -99,9 +99,18 @@ async function notifyAdminsOfRequest(requester, note, { repeat = false, previous
   }
 }
 
+const VERIFY_HOURS = 48;
+
+// Starts (or restarts) email confirmation for a player account and emails the link.
+async function sendVerification(user) {
+  const token = randomToken(32);
+  await db.query(`UPDATE users SET email_verify_hash = $1, email_verify_expires = now() + ($2 || ' hours')::interval WHERE id = $3`, [sha256(token), String(VERIFY_HOURS), user.id]);
+  mailer.sendQuietly({ to: user.email, userId: user.id, ...emails.verifyEmail({ name: user.name, link: `${config.appUrl}/verify-email?token=${token}`, hours: VERIFY_HOURS }) });
+}
+
 router.get('/register', (req, res) => {
   if (req.user) return res.redirect('/players');
-  res.render('auth/register', { title: 'Request access', values: {}, errors: [] });
+  res.render('auth/register', { title: 'Create an account', values: { account_type: req.query.type === 'rater' ? 'rater' : 'player' }, errors: [] });
 });
 
 router.post('/register', registerLimiter, async (req, res) => {
@@ -109,46 +118,102 @@ router.post('/register', registerLimiter, async (req, res) => {
     name: String(req.body.name || '').trim().slice(0, 100),
     email: String(req.body.email || '').trim().toLowerCase().slice(0, 200),
     request_note: String(req.body.request_note || '').trim().slice(0, 1000),
-    requested_role: req.body.requested_role,
+    account_type: req.body.account_type === 'rater' ? 'rater' : req.body.account_type === 'player' ? 'player' : null,
   };
   const errors = [];
-  if (!['rater', 'viewer'].includes(values.requested_role)) errors.push('Choose Rater or Viewer access.');
+  if (!values.account_type) errors.push('Choose a Player account or Rater access.');
   if (!values.name) errors.push('Name is required.');
   if (!EMAIL_RE.test(values.email)) errors.push('Enter a valid email address.');
   errors.push(...passwordProblems(req.body.password, req.body.password_confirm));
-  if (errors.length) return res.status(422).render('auth/register', { title: 'Request access', values, errors });
+  if (errors.length) return res.status(422).render('auth/register', { title: 'Create an account', values, errors });
 
   const existing = await db.one('SELECT id, name, email, status, request_note, requested_role, role, can_login FROM users WHERE lower(email) = $1', [values.email]);
+
+  // Player accounts: no approval and no 2FA; the account works once the email is confirmed.
+  if (values.account_type === 'player') {
+    if (!existing) {
+      const user = await db.one(
+        `INSERT INTO users (email, name, password_hash, role, requested_role, status) VALUES ($1, $2, $3, 'player', 'player', 'unverified')
+         RETURNING id, name, email`,
+        [values.email, values.name, await bcrypt.hash(req.body.password, 12)]
+      );
+      await audit(user.id, 'player_registered', 'user', user.id);
+      await sendVerification(user);
+    } else if (!existing.can_login || existing.status === 'unverified') {
+      // A paper rater, or someone who never confirmed: set the password and (re)send the link.
+      const user = await db.one(
+        `UPDATE users SET password_hash = $1, can_login = true, status = 'unverified',
+                role = CASE WHEN can_login THEN role ELSE 'player' END, updated_at = now()
+          WHERE id = $2 RETURNING id, name, email`,
+        [await bcrypt.hash(req.body.password, 12), existing.id]
+      );
+      await audit(user.id, 'player_registered', 'user', user.id, { again: true });
+      await sendVerification(user);
+    }
+    // Same response whether or not the email already has an account, to avoid account enumeration.
+    return res.render('auth/registered', { title: 'Check your email', kind: 'player', email: values.email });
+  }
+
+  // Rater access: needs approval by an admin, as before.
   let requester = null;
   let repeat = false;
   if (!existing) {
     requester = await db.one(
-      `INSERT INTO users (email, name, password_hash, request_note, role, requested_role) VALUES ($1, $2, $3, $4, $5, $5)
+      `INSERT INTO users (email, name, password_hash, request_note, role, requested_role) VALUES ($1, $2, $3, $4, 'rater', 'rater')
        RETURNING id, name, email, requested_role`,
-      [values.email, values.name, await bcrypt.hash(req.body.password, 12), values.request_note || null, values.requested_role]
+      [values.email, values.name, await bcrypt.hash(req.body.password, 12), values.request_note || null]
     );
     await audit(requester.id, 'access_requested', 'user', requester.id);
   } else if (!existing.can_login) {
     // A paper rater asking for a real account: same record (so their paper ratings carry over),
     // now with a password, waiting for approval like any other request.
     requester = await db.one(
-      `UPDATE users SET password_hash = $1, can_login = true, status = 'pending', role = $2, requested_role = $2,
-              request_note = coalesce($3, request_note), updated_at = now()
-        WHERE id = $4 RETURNING id, name, email, requested_role`,
-      [await bcrypt.hash(req.body.password, 12), values.requested_role, values.request_note || null, existing.id]
+      `UPDATE users SET password_hash = $1, can_login = true, status = 'pending', role = 'rater', requested_role = 'rater',
+              request_note = coalesce($2, request_note), updated_at = now()
+        WHERE id = $3 RETURNING id, name, email, requested_role`,
+      [await bcrypt.hash(req.body.password, 12), values.request_note || null, existing.id]
     );
     await audit(existing.id, 'access_requested', 'user', existing.id, { previously: 'paper rater' });
     values.request_note = `${values.request_note ? `${values.request_note}\n` : ''}(Already rates on paper as ${existing.name}.)`;
   } else if (['pending', 'rejected'].includes(existing.status)) {
     // Someone asking again (still waiting, or previously not approved): nudge the admins.
-    // Nothing about the account changes, and the requester sees the same page as everyone else.
     requester = existing;
     repeat = true;
     await audit(existing.id, 'access_requested_again', 'user', existing.id, { status: existing.status });
+  } else if (existing.status === 'approved' && (existing.role === 'player' || existing.role === 'captain')) {
+    // A player asking to become a rater: keep their account working, note the request for the admins.
+    requester = await db.one(
+      `UPDATE users SET requested_role = 'rater', request_note = coalesce($1, request_note), updated_at = now() WHERE id = $2
+       RETURNING id, name, email, requested_role`,
+      [values.request_note || null, existing.id]
+    );
+    await audit(existing.id, 'rater_access_requested', 'user', existing.id);
   }
   if (requester) await notifyAdminsOfRequest(requester, values.request_note || requester.request_note, { repeat, previousStatus: existing && existing.status });
-  // Same response whether or not the email already exists, to avoid account enumeration.
-  res.render('auth/registered', { title: 'Request submitted' });
+  res.render('auth/registered', { title: 'Request submitted', kind: 'rater' });
+});
+
+// The link from the confirmation email: activates a player account and signs them in.
+router.get('/verify-email', async (req, res) => {
+  const token = String(req.query.token || '');
+  const user = token
+    ? await db.one(`SELECT * FROM users WHERE email_verify_hash = $1 AND email_verify_expires > now() AND status = 'unverified'`, [sha256(token)])
+    : null;
+  if (!user) {
+    return res.status(400).render('error', {
+      title: 'Link expired',
+      message: 'That confirmation link is invalid or has expired. Sign up again with the same email and we\'ll send a new link.',
+    });
+  }
+  await db.query(
+    `UPDATE users SET status = 'approved', email_verified_at = now(), email_verify_hash = NULL, email_verify_expires = NULL,
+            approved_at = coalesce(approved_at, now()), updated_at = now() WHERE id = $1`,
+    [user.id]
+  );
+  await audit(user.id, 'email_verified', 'user', user.id);
+  req.flash('success', `Welcome, ${user.name}! Your player account is ready.`);
+  req.session.mfaPending = null;
+  await completeLogin(req, res, user);
 });
 
 // ---------- Login ----------
@@ -167,6 +232,7 @@ router.post('/login', loginLimiter, async (req, res) => {
   const fail = (msg) => res.status(401).render('auth/login', { title: 'Sign in', email, error: msg });
 
   if (!user || !ok) return fail('Incorrect email or password.');
+  if (user.status === 'unverified') return fail('Confirm your email first: open the link we sent you. To get a new link, sign up again with the same email.');
   if (user.status === 'pending') return fail('Your access request is still awaiting admin approval.');
   if (user.status === 'rejected') return fail('Your access request was not approved. Contact an admin if you think this is a mistake.');
   if (user.status === 'disabled') return fail('This account has been disabled. Contact an admin.');
@@ -177,6 +243,8 @@ router.post('/login', loginLimiter, async (req, res) => {
   // The plaintext is only available now, so check it against the current policy here.
   req.session.mfaPending = { userId: user.id, at: Date.now(), weakPassword: passwordPolicy.check(password).length > 0 };
 
+  // Player accounts are read-only and don't use two-step verification.
+  if (user.role === 'player') return completeLogin(req, res, user);
   if (!user.mfa_method) return res.redirect('/mfa/setup');
   if (user.mfa_method === 'email') {
     const r = await emailOtp.issue(user, 'login');

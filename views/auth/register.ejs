@@ -1,32 +1,31 @@
 <%- include('../partials/head') %>
 <section class="auth">
   <div class="card narrow">
-    <h1>Request access</h1>
-    <p class="muted">An admin must approve your request before you can sign in.</p>
+    <h1>Create an account</h1>
     <%- include('../partials/errors') %>
     <form method="post" action="/register" class="stack">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <label>Full name <input name="name" value="<%= values.name || '' %>" autocomplete="name" required maxlength="100"></label>
-      <label>Email <input type="email" name="email" value="<%= values.email || '' %>" autocomplete="email" required></label>
       <fieldset class="role-choice">
-        <legend>Access you're requesting</legend>
+        <legend>Account type</legend>
         <label class="role-option">
-          <input type="radio" name="requested_role" value="rater" required <%= values.requested_role === 'rater' ? 'checked' : '' %>>
-          <span><strong>Rater</strong><br><small class="muted">View leagues, teams and player ratings, and rate players.</small></span>
+          <input type="radio" name="account_type" value="player" required <%= values.account_type !== 'rater' ? 'checked' : '' %>>
+          <span><strong>Player</strong><br><small class="muted">See leagues, teams and player ratings, suggest ratings and appeal. Ready as soon as you confirm your email; no two-step verification.</small></span>
         </label>
         <label class="role-option">
-          <input type="radio" name="requested_role" value="viewer" <%= values.requested_role === 'viewer' ? 'checked' : '' %>>
-          <span><strong>Viewer</strong><br><small class="muted">View leagues, teams and player ratings only. Can't rate or change anything.</small></span>
+          <input type="radio" name="account_type" value="rater" <%= values.account_type === 'rater' ? 'checked' : '' %>>
+          <span><strong>Rater</strong><br><small class="muted">Rate players for the committee. An admin must approve your request, and you'll set up two-step verification.</small></span>
         </label>
       </fieldset>
+      <label>Full name <input name="name" value="<%= values.name || '' %>" autocomplete="name" required maxlength="100"></label>
+      <label>Email <input type="email" name="email" value="<%= values.email || '' %>" autocomplete="email" required></label>
       <label>Password <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required data-password-input passwordrules="<%= passwordPolicy.PASSWORDRULES %>" aria-describedby="pw-rules"></label>
       <label>Confirm password <input type="password" name="password_confirm" autocomplete="new-password" minlength="12" maxlength="128" required data-password-confirm passwordrules="<%= passwordPolicy.PASSWORDRULES %>"></label>
       <div id="pw-rules"><%- include('../partials/password-rules') %></div>
-      <label>Note for the admin <small class="muted">(optional — e.g. your team or role)</small>
+      <label>Note for the admin <small class="muted">(rater requests only, optional: e.g. your team or experience)</small>
         <textarea name="request_note" rows="2" maxlength="1000"><%= values.request_note || '' %></textarea></label>
-      <button class="btn btn-primary btn-block" type="submit">Submit request</button>
+      <button class="btn btn-primary btn-block" type="submit">Create account</button>
     </form>
-    <div class="auth-links"><a href="/login">Already approved? Sign in</a></div>
+    <div class="auth-links"><a href="/login">Already have an account? Sign in</a></div>
   </div>
 </section>
 <%- include('../partials/foot') %>

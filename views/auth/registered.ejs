@@ -1,7 +1,13 @@
 <%- include('../partials/head') %>
 <section class="card narrow center">
-  <h1>Request submitted</h1>
-  <p>Thanks! An admin will review your request. You'll get an email when you're approved.</p>
+  <% if (locals.kind === 'player') { %>
+    <h1>Check your email</h1>
+    <p>We sent a confirmation link to <strong><%= email %></strong>. Open it to finish creating your player account; it's valid for 48 hours.</p>
+    <p class="small muted">No email? Check your spam folder, or sign up again with the same email to get a new link.</p>
+  <% } else { %>
+    <h1>Request submitted</h1>
+    <p>Thanks! An admin will review your request. You'll get an email when you're approved.</p>
+  <% } %>
   <p><a class="btn" href="/login">Back to sign in</a></p>
 </section>
 <%- include('../partials/foot') %>

@@ -1,0 +1,20 @@
+<%- include('../partials/head') %>
+<p class="crumbs"><a href="/teams/<%= team.id %>">← <%= team.name %></a></p>
+<section class="card narrow-wide">
+  <h1><%= player ? `Edit ${player.first_name} ${player.last_name}` : `Add a player to ${team.name}` %></h1>
+  <p class="muted small"><%= player ? `Change the name, or the number on ${team.name}.` : `They'll be added to the ${team.name} roster.` %> Ratings can only be changed by the rating committee.</p>
+  <%- include('../partials/errors') %>
+  <form method="post" action="<%= player ? `/teams/${team.id}/roster/${player.id}` : `/teams/${team.id}/roster` %>" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="grid-2">
+      <label>First name <input name="first_name" maxlength="100" required value="<%= values.first_name || '' %>" autocomplete="off"></label>
+      <label>Last name <input name="last_name" maxlength="100" required value="<%= values.last_name || '' %>" autocomplete="off"></label>
+      <label>Number <input name="jersey_number" maxlength="5" inputmode="numeric" value="<%= values.jersey_number || '' %>" autocomplete="off"></label>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit"><%= player ? 'Save' : 'Add player' %></button>
+      <a class="btn" href="/teams/<%= team.id %>">Cancel</a>
+    </div>
+  </form>
+</section>
+<%- include('../partials/foot') %>

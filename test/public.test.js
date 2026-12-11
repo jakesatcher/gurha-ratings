@@ -183,7 +183,7 @@ test('appeal form: CSRF, validation, header/HTML injection, honeypot, then the a
   await h.post(rater, `/reviews/appeals/${row.id}`, { action: 'resolve', admin_note: 'Rater checked it' }, '/reviews/appeals');
   const byRater = await h.db.one('SELECT c.status, u.email FROM rating_contests c JOIN users u ON u.id = c.resolved_by WHERE c.id = $1', [row.id]);
   assert.deepStrictEqual([byRater.status, byRater.email], ['resolved', 'pub-rater@test.com']);
-  await h.createUser({ email: 'pub-viewer@test.com', name: 'Pub Viewer', role: 'viewer' });
+  await h.createUser({ email: 'pub-viewer@test.com', name: 'Pub Viewer', role: 'player' });
   const viewer = await h.login(app, 'pub-viewer@test.com');
   assert.strictEqual((await viewer.get('/reviews/appeals')).status, 403);
   assert.strictEqual((await h.post(viewer, `/reviews/appeals/${row.id}`, { action: 'reopen' })).status, 403);

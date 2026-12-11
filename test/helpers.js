@@ -48,6 +48,7 @@ async function login(app, email, password = 'Slapshot!Goal47') {
   const page = await agent.get('/login');
   const res = await agent.post('/login').type('form').send({ _csrf: csrfFrom(page.text), email, password });
   if (res.status !== 302) throw new Error(`Login failed: ${res.status}`);
+  if (!/^\/mfa/.test(res.headers.location)) return agent; // player accounts: no second factor
   if (res.headers.location === '/mfa/setup') {
     const setup = await agent.get('/mfa/setup');
     await agent.post('/mfa/setup/email').type('form').send({ _csrf: csrfFrom(setup.text) });
