@@ -1,0 +1,22 @@
+<%- include('../partials/head') %>
+<p class="crumbs"><a href="/admin/duplicates">← Possible duplicates</a></p>
+<h1>Merge players</h1>
+<p class="muted">Check these are the same person. The record you keep takes over the other's rosters, registration IDs, ratings, appeals, rating requests and suggestions, and the other record is removed. If one rater rated both in the same season, the earlier rating is kept. This can't be undone.</p>
+<section class="card dup-pair">
+  <div class="dup-grid">
+    <%- include('_dup-person', { p: keep, parts: null, role: 'keep' }) %>
+    <%- include('_dup-person', { p: drop, parts: null, role: 'drop' }) %>
+  </div>
+  <div class="actions">
+    <% [[keep, drop], [drop, keep]].forEach(function (kd, i) { %>
+      <form method="post" action="/admin/players/merge" class="inline" data-confirm="Keep <%= kd[0].first_name %> <%= kd[0].last_name %> and merge the other record into it? This can't be undone.">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="keep_id" value="<%= kd[0].id %>">
+        <input type="hidden" name="drop_id" value="<%= kd[1].id %>">
+        <button class="btn btn-small <%= i === 0 ? 'btn-primary' : '' %>" type="submit">Keep “<%= kd[0].first_name %> <%= kd[0].last_name %>” (#<%= kd[0].id %>), merge</button>
+      </form>
+    <% }) %>
+    <a class="btn btn-small" href="/admin/duplicates">Cancel</a>
+  </div>
+</section>
+<%- include('../partials/foot') %>

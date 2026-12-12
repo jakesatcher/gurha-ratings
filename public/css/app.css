@@ -747,3 +747,22 @@ html { scroll-padding-top: 1rem; }
 .how ol, .how ul { padding-left: 1.25rem; }
 .how li { margin-bottom: .4rem; }
 .how li .team-score { font-size: .8rem; }
+
+/* ---------- Possible duplicates ---------- */
+.nm { border-radius: 4px; padding: 0 .15rem; }
+.nm-same { background: var(--ok-bg); color: var(--ok-text); }
+.nm-similar { background: var(--warn-bg); color: var(--warn-text); }
+.dup-name { font-size: 1.1rem; margin: .25rem 0 .15rem; }
+.dup-name a { text-decoration: none; }
+.dup-keep { border-color: var(--ok-text); }
+.dup-head { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 .6rem; }
+.dup-head .tag { text-transform: none; letter-spacing: 0; font-size: .78rem; }
+.dup-conf { text-transform: uppercase !important; color: #fff; }
+.dup-high { background: #15803d; }
+.dup-medium { background: #b45309; }
+.dup-low { background: #64748b; }
+.dup-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem 1rem; margin: 0; }
+.dup-filters label { margin: 0; flex: 1 1 12rem; }
+.dup-filters input, .dup-filters select { margin: 0; }
+.dup-manual { margin-top: .9rem; }
+.dup-manual > summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }

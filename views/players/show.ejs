@@ -79,6 +79,7 @@
   <% } %>
   <% if (isAdmin) { %>
     <a class="btn" href="/admin/players/<%= player.id %>/edit">Edit player</a>
+    <a class="btn" href="/admin/duplicates?player=<%= player.id %>">Find duplicates</a>
   <% } %>
   <% if (currentUser.isPlayer && onRoster && season.ratings_open && !player.added_by && !(mySuggestion && ['pending', 'approved'].includes(mySuggestion.status))) { %>
     <a class="btn btn-primary" href="/players/<%= player.id %>/suggest">Suggest a rating</a>

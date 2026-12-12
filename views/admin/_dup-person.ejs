@@ -1,0 +1,12 @@
+<%# One record in a duplicate pair. Locals: p (player card), parts ({ first, last, swapped }), role ('keep' | 'drop' | null) %>
+<% const cls = function (kind) { return kind === 'same' ? 'nm nm-same' : kind && kind !== 'none' ? 'nm nm-similar' : 'nm'; };
+   const fk = parts ? (parts.swapped ? parts.last : parts.first) : null, lk = parts ? (parts.swapped ? parts.first : parts.last) : null; %>
+<div class="dup-person<%= role === 'keep' ? ' dup-keep' : '' %>">
+  <% if (role) { %><span class="tag <%= role === 'keep' ? 'tag-approved' : '' %>"><%= role === 'keep' ? 'Suggested to keep' : 'Would be merged in' %></span><% } %>
+  <div class="dup-name"><a href="/players/<%= p.id %>"><span class="<%= cls(fk) %>"><%= p.first_name %></span> <span class="<%= cls(lk) %>"><%= p.last_name %></span></a> <span class="small muted">#<%= p.id %></span></div>
+  <div class="small"><%= p.birth_date ? `Born ${fmtDate(p.birth_date)} (age ${ageOf(p)})` : 'No date of birth' %><%= p.active ? '' : ' · inactive' %></div>
+  <% p.seasons.forEach(function (s) { %><div class="small muted"><%= s.season_name %>: <%= s.teams || 'no team' %></div><% }) %>
+  <% if (!p.seasons.length) { %><div class="small muted">Not on any season roster</div><% } %>
+  <div class="small muted"><%= p.rating_count %> rating<%= p.rating_count === 1 ? '' : 's' %><%= p.external_ids.length ? ` · reg. ${p.external_ids.map(function (x) { return x.replace(/^se:/, ''); }).join(', ')}` : '' %></div>
+  <% if (p.added_by) { %><div class="small"><span class="tag tag-warn">Added by a rater</span> <%= p.added_note || '' %></div><% } %>
+</div>

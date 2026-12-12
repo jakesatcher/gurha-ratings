@@ -221,7 +221,16 @@ Imports match people in this order:
 2. **Same name + same date of birth.** Names are normalized first: "(Sub)", "[sub]" and "- Sub" are stripped and recorded as a sub spot; case, accents and punctuation are ignored.
 3. Same name when one side has no date of birth and only one person matches.
 
-**Different dates of birth always mean different people** (e.g. a father and son with the same name). Anything ambiguous comes in as a new player and is listed under **Admin → Duplicates**. That page also catches nicknames (same last name + date of birth, e.g. Tom / Thomas) and records without a date of birth. Admins merge a pair, or mark them as different people so the pair isn't suggested again. **Merge all exact matches** handles every same-name + same-date-of-birth pair in one click. Merging combines registration IDs, rosters and level overrides. If one rater rated both records in the same season, the earlier rating is kept, and every merge is recorded in the audit log.
+**Different dates of birth always mean different people** (e.g. a father and son with the same name). Anything ambiguous comes in as a new player and is listed under **Admin → Duplicates**.
+
+**Admin → Duplicates** compares every pair of records and scores how likely they are the same person:
+- **Names:** exact matches, typos (Smyth / Smith, one or two letters), nicknames (Mike / Michael, Bob / Robert, Jon / Jonathan …), initials (J / John), short forms, hyphenated last names, and first and last names swapped.
+- **Evidence:** the same date of birth, the same team and number in a season, or a rater-added placeholder ("Unlisted #12") whose note mentions a rostered number on its team.
+- Each pair gets a **confidence** (high, medium or low) and the reasons; matching name parts are highlighted green and similar ones amber. Siblings (same last name, different first name) and records with different dates of birth are not suggested.
+- Filter by confidence or name, or open **Find duplicates** on a player page to see pairs for one player. **Merge two specific players** takes two IDs or player-page links and shows both records side by side first.
+- The record suggested to keep is a real (not rater-added) one, then the one with more ratings, then one with a date of birth. Either can be kept. **Different people** hides a pair for good. **Merge all exact matches** handles every same-name + same-date-of-birth pair in one click.
+
+Merging moves registration IDs, rosters, level overrides, ratings, appeals, rating requests and suggestions to the kept record (a second pending suggestion from the same person is closed). If one rater rated both records in the same season, the earlier rating is kept. Every merge is recorded in the audit log.
 
 ## SportsEngine roster export (.xls)
 

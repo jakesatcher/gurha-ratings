@@ -314,8 +314,10 @@ test('duplicates: merge combines rosters and IDs, keeps one rating per rater per
 
   // Duplicates page suggests the pair (same last name + DOB) and the Dana Twin pair (missing DOB)
   const dups = await admin.get('/admin/duplicates');
-  assert.match(dups.text, /Same last name and date of birth/);
-  assert.match(dups.text, /Same name, a date of birth is missing/);
+  assert.match(dups.text, /First name: Robert ≈ Bobby \(nickname\)/);
+  assert.match(dups.text, /Same date of birth/);
+  assert.match(dups.text, /Only one record has a date of birth/);
+  assert.match(dups.text, /<span class="nm nm-similar">Bobby<\/span> <span class="nm nm-same">Merge<\/span>/, 'name parts are highlighted');
 
   const merged = await h.post(admin, '/admin/players/merge', { keep_id: String(robert.id), drop_id: String(bobby.id) }, '/admin/duplicates');
   assert.strictEqual(merged.status, 302);
@@ -333,7 +335,7 @@ test('duplicates: merge combines rosters and IDs, keeps one rating per rater per
   assert.strictEqual(again.updated, 1);
 
   // "Different people" hides a pair
-  const pairsWithTwin = async () => ((await admin.get('/admin/duplicates')).text.match(/class="card dup-pair"[\s\S]*?Dana Twin/g) || []).length;
+  const pairsWithTwin = async () => ((await admin.get('/admin/duplicates')).text.match(/class="card dup-pair"[\s\S]*?>Twin<\/span>/g) || []).length;
   assert.strictEqual(await pairsWithTwin(), 2);
   const twins = await h.db.many(`SELECT id FROM players WHERE last_name = 'Twin' ORDER BY id`);
   await h.post(admin, '/admin/duplicates/distinct', { a: String(twins[0].id), b: String(twins[2].id) }, '/admin/duplicates');
@@ -1358,4 +1360,55 @@ test('user guide: open to everyone, with player and captain sections; captains g
   const page = await captain.get('/help');
   assert.match(page.text, new RegExp(`You're the captain of <strong>Help Desk</strong>\\. <a href="/teams/${team.id}">`));
   assert.match(page.text, new RegExp(`href="/roster-builder\\?team=${team.id}"`));
+});
+
+test('duplicates: fuzzy name matching, filters, manual compare, and merges that keep appeals and suggestions', async () => {
+  const D = require('../src/lib/duplicates');
+  const P = (id, f, l, x = {}) => ({ id, first_name: f, last_name: l, birth_date: null, added_by: null, added_note: null, spots: [], ...x });
+  const kinds = (a, b) => { const s = D.score(a, b); return s && [s.parts.first, s.parts.last, s.confidence]; };
+  assert.deepStrictEqual(kinds(P(1, 'Mike', 'Smith'), P(2, 'Michael', 'Smith')), ['nickname', 'same', 'medium']);
+  assert.deepStrictEqual(kinds(P(1, 'Jon', 'Smyth'), P(2, 'Jon', 'Smith')), ['same', 'typo', 'medium']);
+  assert.deepStrictEqual(kinds(P(1, 'J', 'Smith'), P(2, 'John', 'Smith')), ['initial', 'same', 'low']);
+  assert.strictEqual(D.score(P(1, 'Smith', 'John'), P(2, 'John', 'Smith')).parts.swapped, true);
+  assert.strictEqual(D.score(P(1, 'Sarah', 'Smith'), P(2, 'Mike', 'Smith')), null, 'siblings are not suggested');
+  assert.strictEqual(D.score(P(1, 'Mike', 'Smith', { birth_date: '1990-01-01' }), P(2, 'Michael', 'Smith', { birth_date: '1991-01-01' })), null, 'different birthdays never match');
+  const spot = (jersey) => [{ season_id: 1, season: 'Fall', team_id: 5, team: 'Sloths', jersey }];
+  assert.strictEqual(D.score(P(1, 'Bob', 'Jones', { spots: spot('21') }), P(2, 'Rob', 'Jonas', { spots: spot('21') })).confidence, 'high');
+  const ph = D.score(P(1, 'Unlisted', '#12', { added_by: 9, added_note: 'rostered as #21', spots: spot('12') }), P(2, 'Real', 'Person', { spots: spot('21') }));
+  assert.strictEqual(ph.confidence, 'medium', 'a placeholder whose note names a rostered number');
+
+  await h.createUser({ email: 'fz-admin@test.com', name: 'Fz Admin', role: 'admin' });
+  const admin = await h.login(app, 'fz-admin@test.com');
+  for (const [f, l, team, n] of [['Michael', 'Fuzzman', 'Fuzz FC', '7'], ['Mike', 'Fuzzman', 'Fuzz FC', '7'], ['Kate', 'Lonesome', 'Fuzz FC', '8']]) {
+    await h.post(admin, '/admin/players', { first_name: f, last_name: l, team, division: 'D3', jersey_number: n }, '/admin/players/new');
+  }
+  const [michael, mike, kate] = await Promise.all(['Michael', 'Mike', 'Kate'].map(async (f) => (await h.db.one('SELECT id FROM players WHERE first_name = $1', [f])).id));
+  const page = await admin.get('/admin/duplicates?q=fuzzman');
+  assert.match(page.text, /Same team and number: Fuzz FC #7/);
+  assert.match(page.text, /First name: (Michael ≈ Mike|Mike ≈ Michael) \(nickname\)/);
+  assert.match(page.text, /dup-conf dup-high/);
+  assert.doesNotMatch((await admin.get('/admin/duplicates?q=lonesome')).text, /class="card dup-pair"/);
+  assert.match((await admin.get(`/admin/duplicates?player=${mike}`)).text, /Showing possible duplicates of/);
+  assert.match((await admin.get(`/players/${mike}`)).text, new RegExp(`href="/admin/duplicates\\?player=${mike}"`));
+
+  // An appeal and a suggestion on the record being merged away move to the kept record
+  const season = await h.db.one('SELECT id FROM seasons WHERE is_current');
+  await h.db.query(`INSERT INTO rating_contests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Fan', 'fan@test.com', 'Please look again at this one')`, [mike, season.id]);
+  const u = await h.createUser({ email: 'fz-player@test.com', name: 'Fz Player', role: 'player' });
+  await h.db.query(`INSERT INTO rating_suggestions (season_id, player_id, user_id, grade, score) VALUES ($1, $2, $3, 'C2:M', 8), ($1, $4, $3, 'C2:H', 9)`, [season.id, mike, u.id, michael]);
+
+  // Manual compare by link and ID shows both records before anything happens
+  const cmp = await h.post(admin, '/admin/duplicates/manual', { a: `https://gurha.example/players/${mike}`, b: String(michael) }, '/admin/duplicates');
+  assert.strictEqual(cmp.status, 200);
+  assert.match(cmp.text, /Merge players/);
+  assert.ok(await h.db.one('SELECT id FROM players WHERE id = $1', [mike]), 'compare alone changes nothing');
+  assert.strictEqual((await h.post(admin, '/admin/duplicates/manual', { a: String(kate), b: String(kate) }, '/admin/duplicates')).headers.location, '/admin/duplicates');
+
+  const done = await h.post(admin, '/admin/players/merge', { keep_id: String(michael), drop_id: String(mike) }, '/admin/duplicates');
+  assert.strictEqual(done.status, 302);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM rating_contests WHERE player_id = $1', [michael])).n, 1, 'appeal kept');
+  const sugg = await h.db.many('SELECT status FROM rating_suggestions WHERE player_id = $1 ORDER BY id', [michael]);
+  assert.deepStrictEqual(sugg.map((s) => s.status).sort(), ['pending', 'rejected'], 'both kept; the duplicate pending one is closed');
+  const spots = await h.db.many(`${h.SPOTS} WHERE p.id = $1`, [michael]);
+  assert.strictEqual(spots.length, 1, 'one Fuzz FC spot');
 });

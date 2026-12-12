@@ -213,12 +213,31 @@ async function mergePlayers(client, keepId, dropId) {
     }
   }
 
+  // Appeals, rating requests, suggestions and rescore history follow the person (deleting the merged
+  // record would otherwise delete them).
+  summary.appealsMoved = (await client.query('UPDATE rating_contests SET player_id = $1 WHERE player_id = $2', [keepId, dropId])).rowCount;
+  summary.requestsMoved = (await client.query('UPDATE rating_requests SET player_id = $1 WHERE player_id = $2', [keepId, dropId])).rowCount;
+  // One pending suggestion per person per season: a second pending one from the same user is closed.
+  await client.query(
+    `UPDATE rating_suggestions d SET status = 'rejected', decided_at = now(),
+            decision_note = 'Closed automatically: duplicate of a pending suggestion when two player records were merged.'
+      WHERE d.player_id = $2 AND d.status = 'pending'
+        AND EXISTS (SELECT 1 FROM rating_suggestions k WHERE k.player_id = $1 AND k.season_id = d.season_id AND k.user_id = d.user_id AND k.status = 'pending')`,
+    [keepId, dropId]
+  );
+  summary.suggestionsMoved = (await client.query('UPDATE rating_suggestions SET player_id = $1 WHERE player_id = $2', [keepId, dropId])).rowCount;
+  await client.query(
+    `UPDATE rescore_2026_12 d SET player_id = $1 WHERE d.player_id = $2
+        AND NOT EXISTS (SELECT 1 FROM rescore_2026_12 k WHERE k.player_id = $1 AND k.season_id = d.season_id)`,
+    [keepId, dropId]
+  );
+
   await client.query(
     `UPDATE players SET birth_date = coalesce(birth_date, $1), email = coalesce(email, $2), age = coalesce(age, $3),
             notes = CASE WHEN $4::text IS NULL THEN notes WHEN notes IS NULL THEN $4 ELSE notes || E'\n' || $4 END,
-            active = active OR $5, updated_at = now()
+            active = active OR $5, added_by = CASE WHEN $7 THEN NULL ELSE added_by END, updated_at = now()
       WHERE id = $6`,
-    [drop.birth_date, drop.email, drop.age, drop.notes, drop.active, keepId]
+    [drop.birth_date, drop.email, drop.age, drop.notes, drop.active, keepId, !drop.added_by]
   );
   await client.query('DELETE FROM players WHERE id = $1', [dropId]);
   return summary;

@@ -1,10 +1,39 @@
 <%- include('../partials/head') %>
 <h1>Possible duplicates</h1>
 <%- include('_nav') %>
-<p class="muted">SportsEngine gives a player a new ID each time they register, so the same person can come in more than once (with a nickname, or without a date of birth). Merge records that are the same person. Their rosters are combined and they're rated once per season. If two people really are different, mark them as different and the pair won't be shown again.</p>
+<p class="muted">Records that may be the same person: names that match or nearly match (typos, nicknames like Mike/Michael, initials, first and last swapped), the same date of birth, or the same team and number in a season. Matching name parts are <span class="nm nm-same">green</span> and similar ones <span class="nm nm-similar">amber</span>. Merging combines rosters, registration IDs, ratings, appeals, rating requests and suggestions into the record you keep; if one rater rated both records in a season, the earlier rating is kept. Records with different dates of birth are never suggested. If two people really are different, mark them so and the pair won't be shown again.</p>
 
-<% const exact = pairs.filter(function (p) { return p.reason === 'Same name and date of birth'; }).length; %>
-<% if (exact) { %>
+<% if (focus) { %>
+  <div class="alert alert-info">Showing possible duplicates of <a href="/players/<%= focus.id %>"><strong><%= focus.first_name %> <%= focus.last_name %></strong></a>. <a href="/admin/duplicates">Show all</a></div>
+<% } %>
+
+<section class="card">
+  <form method="get" action="/admin/duplicates" class="dup-filters">
+    <% if (focus) { %><input type="hidden" name="player" value="<%= focus.id %>"><% } %>
+    <label>Name <input type="search" name="q" value="<%= q %>" maxlength="60" placeholder="e.g. Smith"></label>
+    <label>Confidence
+      <select name="confidence" data-autosubmit>
+        <option value="" <%= confidence ? '' : 'selected' %>>All (<%= counts.high + counts.medium + counts.low %>)</option>
+        <option value="high" <%= confidence === 'high' ? 'selected' : '' %>>High (<%= counts.high %>)</option>
+        <option value="medium" <%= confidence === 'medium' ? 'selected' : '' %>>Medium (<%= counts.medium %>)</option>
+        <option value="low" <%= confidence === 'low' ? 'selected' : '' %>>Low (<%= counts.low %>)</option>
+      </select>
+    </label>
+    <button class="btn" type="submit">Filter</button>
+  </form>
+  <details class="dup-manual"<%= total ? '' : ' open' %>>
+    <summary>Merge two specific players</summary>
+    <form method="post" action="/admin/duplicates/manual" class="dup-filters">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <label>Player <input name="a" required placeholder="ID or player page link" maxlength="300"></label>
+      <label>Same person as <input name="b" required placeholder="ID or player page link" maxlength="300"></label>
+      <button class="btn" type="submit">Compare</button>
+    </form>
+    <p class="small muted">The ID is the number at the end of a player page's address (…/players/<strong>123</strong>). You'll see both records side by side before anything is merged.</p>
+  </details>
+</section>
+
+<% if (exact && !focus) { %>
   <section class="card">
     <p><strong><%= exact %></strong> pair<%= exact === 1 ? ' has' : 's have' %> the same name <em>and</em> date of birth, so they're almost certainly the same person registered more than once.</p>
     <form method="post" action="/admin/duplicates/merge-exact" data-confirm="Merge all <%= exact %> exact matches? Rosters and registration IDs are combined; if one rater rated both records in a season, the earlier rating is kept.">
@@ -13,39 +42,36 @@
     </form>
   </section>
 <% } %>
+
 <% if (!pairs.length) { %>
-  <div class="card center"><p>No possible duplicates right now. 🎉</p></div>
+  <div class="card center"><p><%= q || confidence || focus ? 'No possible duplicates match.' : 'No possible duplicates right now. 🎉' %></p></div>
+<% } else { %>
+  <p class="small muted"><%= total %> possible duplicate<%= total === 1 ? '' : 's' %><%= total > shown ? `, strongest ${shown} shown; filter to see the rest` : '' %>.</p>
 <% } %>
 
-<% const card = function (p) { %>
-  <div class="dup-person">
-    <a href="/players/<%= p.id %>"><strong><%= p.first_name %> <%= p.last_name %></strong></a>
-    <div class="small"><%= p.birth_date ? `Born ${fmtDate(p.birth_date)} (age ${ageOf(p)})` : 'No date of birth' %></div>
-    <% p.seasons.forEach(function (s) { %><div class="small muted"><%= s.season_name %>: <%= s.teams || 'no team' %></div><% }) %>
-    <div class="small muted"><%= p.rating_count %> rating<%= p.rating_count === 1 ? '' : 's' %><%= p.external_ids.length ? ` · reg. ${p.external_ids.map(function (x) { return x.replace(/^se:/, ''); }).join(', ')}` : '' %></div>
-  </div>
-<% } %>
-
-<% pairs.forEach(function (pair) { const a = cards.get(pair.a_id); const b = cards.get(pair.b_id); if (!a || !b) return; %>
+<% pairs.forEach(function (pair) { const k = pair.keep, d = pair.drop; %>
   <section class="card dup-pair">
-    <p class="small"><span class="tag tag-pending"><%= pair.reason %></span></p>
+    <p class="dup-head">
+      <span class="tag dup-conf dup-<%= pair.confidence %>"><%= pair.confidence %> · <%= pair.score %></span>
+      <% pair.reasons.forEach(function (r) { %><span class="tag tag-pending"><%= r %></span> <% }) %>
+    </p>
     <div class="dup-grid">
-      <% card(a) %>
-      <% card(b) %>
+      <%- include('_dup-person', { p: k, parts: pair.parts, role: 'keep' }) %>
+      <%- include('_dup-person', { p: d, parts: pair.parts, role: 'drop' }) %>
     </div>
     <div class="actions">
-      <% [[a, b], [b, a]].forEach(function (kd) { %>
-        <form method="post" action="/admin/players/merge" class="inline" data-confirm="Keep <%= kd[0].first_name %> <%= kd[0].last_name %> and merge the other record into it? This can't be undone.">
+      <% [[k, d], [d, k]].forEach(function (kd, i) { %>
+        <form method="post" action="/admin/players/merge" class="inline" data-confirm="Keep <%= kd[0].first_name %> <%= kd[0].last_name %> (#<%= kd[0].id %>) and merge <%= kd[1].first_name %> <%= kd[1].last_name %> (#<%= kd[1].id %>) into it? Rosters, ratings, appeals and suggestions move to the kept record. This can't be undone.">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="hidden" name="keep_id" value="<%= kd[0].id %>">
           <input type="hidden" name="drop_id" value="<%= kd[1].id %>">
-          <button class="btn btn-small btn-primary" type="submit">Keep “<%= kd[0].first_name %> <%= kd[0].last_name %>”<%= kd[0].birth_date ? '' : ' (no DOB)' %>, merge</button>
+          <button class="btn btn-small <%= i === 0 ? 'btn-primary' : '' %>" type="submit">Keep “<%= kd[0].first_name %> <%= kd[0].last_name %>”<%= kd[0].birth_date ? '' : ' (no DOB)' %>, merge</button>
         </form>
       <% }) %>
       <form method="post" action="/admin/duplicates/distinct" class="inline">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <input type="hidden" name="a" value="<%= a.id %>">
-        <input type="hidden" name="b" value="<%= b.id %>">
+        <input type="hidden" name="a" value="<%= k.id %>">
+        <input type="hidden" name="b" value="<%= d.id %>">
         <button class="btn btn-small" type="submit">Different people</button>
       </form>
     </div>
