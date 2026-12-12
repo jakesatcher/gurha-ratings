@@ -272,4 +272,48 @@ function test({ name }) {
   };
 }
 
-module.exports = { layout, ratingContest, ratingRequested, appealReply, verifyEmail, captainAssigned, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };
+
+const FEEDBACK_KINDS = { idea: 'Idea or suggestion', problem: 'Something isn\'t working', question: 'Question', other: 'Other feedback' };
+
+// Site feedback from a user or visitor, to admins.
+function feedbackReceived({ name, email, category, page, message, reviewUrl, openCount }) {
+  const kind = FEEDBACK_KINDS[category] || 'Feedback';
+  return {
+    kind: 'feedback_received',
+    subject: `Site feedback (${kind.toLowerCase()}) from ${name}`,
+    text: `${name} (${email}) sent feedback: ${kind}${page ? `\nAbout: ${page}` : ''}\n\n"${message}"\n\n${openCount} open feedback item(s). Reply from the site: ${reviewUrl}\nOr reply to this email to answer ${name} directly.`,
+    html: layout({
+      preheader: `${name}: ${message.slice(0, 80)}`,
+      heading: kind,
+      body:
+        p(`<strong>${esc(name)}</strong> (${esc(email)}) sent feedback${page ? ` about <strong>${esc(page)}</strong>` : ''}.`) +
+        `<blockquote style="margin:0 0 14px;padding:10px 14px;background:#f1f5f9;border-left:4px solid ${NAVY};border-radius:6px;white-space:pre-wrap">${esc(message)}</blockquote>` +
+        p(`${openCount} open feedback item${openCount === 1 ? '' : 's'}. Reply from the site, or reply to this email to answer ${esc(name)} directly.`) +
+        button(reviewUrl, 'Reply from the site'),
+      footer: `You get these because you're a GURHA Ratings admin. Turn them off on <a href="${config.appUrl}/account" style="color:#64748b">your account page</a>.`,
+    }),
+  };
+}
+
+// An admin's reply to site feedback, sent from Admin → Feedback.
+function feedbackReply({ name, body, original, sentDate, adminName }) {
+  const quoted = original.split('\n').map((l) => `> ${l}`).join('\n');
+  return {
+    kind: 'feedback_reply',
+    text: `Hi ${name},\n\n${body}\n\n${adminName ? `${adminName}\n` : ''}GURHA Ratings\n\nReply to this email to respond.\n\nYour feedback${sentDate ? ` (${sentDate})` : ''}:\n${quoted}`,
+    html: layout({
+      preheader: 'About your feedback on GURHA Ratings',
+      heading: 'About your feedback',
+      body:
+        p(`Hi ${esc(name)},`) +
+        `<div style="margin:0 0 14px;white-space:pre-wrap">${esc(body)}</div>` +
+        p(`${adminName ? `${esc(adminName)}<br>` : ''}GURHA Ratings`) +
+        p('<span style="color:#64748b;font-size:13px">Reply to this email to respond.</span>') +
+        `<p style="margin:18px 0 6px;font-size:13px;color:#64748b">Your feedback${sentDate ? ` (${esc(sentDate)})` : ''}:</p>` +
+        `<blockquote style="margin:0 0 14px;padding:10px 14px;background:#f1f5f9;border-left:4px solid ${NAVY};border-radius:6px;white-space:pre-wrap;color:#334155;font-size:14px">${esc(original)}</blockquote>`,
+      footer: `Greer Upstate Recreational Hockey · <a href="${config.appUrl}/help" style="color:#64748b">User guide</a>`,
+    }),
+  };
+}
+
+module.exports = { layout, feedbackReceived, feedbackReply, FEEDBACK_KINDS, ratingContest, ratingRequested, appealReply, verifyEmail, captainAssigned, code, accessRequested, accessApproved, accessRejected, passwordReset, securityNotice, test };

@@ -1,0 +1,46 @@
+<%- include('../partials/head') %>
+<section class="card narrow-wide">
+  <h1>Feedback &amp; suggestions</h1>
+  <p class="muted">Have an idea for the site, found something that isn't working, or have a question? Tell us. The site admins read every message and may reply by email.</p>
+  <p class="small muted">This form is about the website. To question a player's rating, use <strong>Appeal rating</strong> on their page; to suggest a rating, see the <a href="/help#suggest">User guide</a>.</p>
+  <%- include('../partials/errors', { errors: errors }) %>
+  <form method="post" action="/feedback" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="hp-field" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></div>
+    <div class="grid-2">
+      <label>Your name <input name="name" maxlength="100" required autocomplete="name" value="<%= values.name || '' %>"></label>
+      <label>Your email <input name="email" type="email" maxlength="200" required autocomplete="email" value="<%= values.email || '' %>"></label>
+    </div>
+    <fieldset class="choice-list fb-kinds">
+      <legend>What kind of feedback?</legend>
+      <% Object.keys(categories).forEach(function (k) { %>
+        <label class="check"><input type="radio" name="category" value="<%= k %>" <%= values.category === k ? 'checked' : '' %>> <%= categories[k] %></label>
+      <% }) %>
+    </fieldset>
+    <% if (values.page) { %>
+      <input type="hidden" name="page" value="<%= values.page %>">
+      <p class="small muted">About the page <strong><%= values.page %></strong></p>
+    <% } %>
+    <label>Your message <small class="muted">(10–3000 characters)</small>
+      <textarea name="message" rows="7" minlength="10" maxlength="3000" required placeholder="What would make the site better? If something isn't working, what did you do and what happened?"><%= values.message || '' %></textarea></label>
+    <div><button class="btn btn-primary" type="submit">Send feedback</button></div>
+  </form>
+</section>
+
+<% if (mine.length) { %>
+  <section class="card narrow-wide">
+    <h2>Your feedback</h2>
+    <ul class="reply-list">
+      <% mine.forEach(function (f) { %>
+        <li class="reply">
+          <div class="small muted"><%= fmtDateTime(f.created_at) %> · <%= categories[f.category] %> · <%= f.status === 'closed' ? 'closed' : f.replies.length ? 'answered' : 'waiting for a reply' %></div>
+          <div class="pre small"><%= f.message %></div>
+          <% f.replies.forEach(function (r) { %>
+            <div class="fb-answer small"><strong>Reply</strong> <span class="muted"><%= fmtDateTime(r.created_at) %></span><div class="pre"><%= r.body %></div></div>
+          <% }) %>
+        </li>
+      <% }) %>
+    </ul>
+  </section>
+<% } %>
+<%- include('../partials/foot') %>

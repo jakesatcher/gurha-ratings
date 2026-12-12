@@ -21,6 +21,10 @@ Approved raters search for players and score them using the official **GURHA Pla
 
 **Help** in the menu (`/help`, open to everyone, signed in or not) is a step-by-step guide in two parts. **For players**: accounts, finding and reading a rating, appeals, rating requests, suggestions, team scores and caps. **For captains**: becoming a captain, managing the roster, the roster builder, printing and CSV downloads, and what captains can't do. A signed-in captain gets links to their own team at the top.
 
+### Feedback and suggestions
+
+**Send feedback or a suggestion** in every page's footer (`/feedback`, open to everyone) takes a name, email, kind (idea, problem, question, other) and message, and remembers which page it was sent from. Each message emails every admin who has notifications on (the same setting as access-request emails), with Reply-To set to the sender so a plain email reply also works. Admins answer from **Admin → Feedback** (`/admin/feedback`): the reply is emailed to the sender from the site's address (Reply-To the admin), kept with the message, and can close it; closed items can be reopened. Signed-in users see their own feedback and the replies on `/feedback`. Spam protection: rate limit, hidden honeypot field, and HTML/script is refused.
+
 ### Roster builder
 
 **Roster builder** in the main menu (signed-in users) is a modeling tool. Pick a team to start from its real roster (a captain starts on their own team), then remove players, add any player in the season by name, or add a hypothetical player at a chosen level, and mark players as subs. The Score (against the league's cap) and the average per player update as you go, with the change from the real roster. Nothing is saved and no roster changes. **Print** gives a clean sheet marked "not an official roster"; **Download CSV** (`POST /roster-builder/export.csv`) exports the model with the ratings looked up again on the server, the removed players, and the team totals.

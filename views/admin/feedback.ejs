@@ -1,0 +1,61 @@
+<%- include('../partials/head') %>
+<h1>Feedback</h1>
+<%- include('_nav') %>
+<p class="muted">Feedback and suggestions about the site, from anyone. Admins with notifications on (<a href="/account">My account</a>) are emailed when one arrives. Replies are emailed to the sender and kept here; their answer comes back to your email.</p>
+<nav class="subnav small" aria-label="Show">
+  <a href="/admin/feedback" class="<%= show === 'open' ? 'active' : '' %>">Open (<%= counts.open %>)</a>
+  <a href="/admin/feedback?show=closed" class="<%= show === 'closed' ? 'active' : '' %>">Closed (<%= counts.closed %>)</a>
+  <a href="/admin/feedback?show=all" class="<%= show === 'all' ? 'active' : '' %>">All</a>
+</nav>
+
+<% if (!items.length) { %>
+  <div class="card center"><p><%= show === 'open' ? 'No open feedback. 🎉' : 'Nothing here yet.' %></p></div>
+<% } %>
+
+<% items.forEach(function (f) { const rs = replies.filter(function (r) { return r.feedback_id === f.id; }); %>
+  <section class="card fb-item<%= f.status === 'closed' ? ' fb-closed' : '' %>" id="feedback-<%= f.id %>">
+    <div class="fb-head">
+      <span class="tag fb-<%= f.category %>"><%= kinds[f.category] %></span>
+      <% if (f.status === 'closed') { %><span class="tag">closed</span><% } %>
+      <span class="small muted"><%= fmtDateTime(f.created_at) %></span>
+    </div>
+    <p class="fb-from"><strong><%= f.name %></strong> &lt;<a href="mailto:<%= f.email %>"><%= f.email %></a>&gt;<%= f.user_role ? ` · signed in as ${f.user_role}` : ' · not signed in' %><% if (f.page) { %> · about <a href="<%= f.page %>"><%= f.page %></a><% } %></p>
+    <div class="contest-message"><%= f.message %></div>
+
+    <% if (rs.length) { %>
+      <ul class="reply-list">
+        <% rs.forEach(function (r) { %>
+          <li class="reply <%= r.status === 'failed' ? 'reply-failed' : '' %>">
+            <div class="small muted"><%= fmtDateTime(r.created_at) %> · <%= r.sent_by_name || 'an admin' %> → <%= r.to_address %>
+              <% if (r.status === 'failed') { %><span class="tag tag-rejected" title="<%= r.error || '' %>">not sent</span><% } %></div>
+            <div class="small"><strong><%= r.subject %></strong></div>
+            <div class="pre small"><%= r.body %></div>
+          </li>
+        <% }) %>
+      </ul>
+    <% } %>
+
+    <details class="reply-box" <%= rs.some(function (r) { return r.status === 'failed'; }) ? 'open' : '' %>>
+      <summary class="btn btn-small btn-primary">Reply</summary>
+      <form method="post" action="/admin/feedback/<%= f.id %>/reply" class="stack">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="show" value="<%= show %>">
+        <p class="small muted">To <strong><%= f.name %></strong> &lt;<%= f.email %>&gt;. Their feedback is quoted below your message, and their reply comes back to <strong><%= currentUser.email %></strong>.</p>
+        <label>Subject <input name="subject" maxlength="150" value="About your feedback on GURHA Ratings"></label>
+        <label>Message <textarea name="body" rows="6" maxlength="5000" required placeholder="Thanks for the suggestion…"></textarea></label>
+        <p class="small muted">The email starts with “Hi <%= f.name %>,” for you.</p>
+        <label class="check"><input type="checkbox" name="sign" value="on" checked> Sign with my name (<%= currentUser.name %>)</label>
+        <% if (f.status === 'open') { %><label class="check"><input type="checkbox" name="close" value="on" checked> Close this feedback after sending</label><% } %>
+        <div><button class="btn btn-primary btn-small" type="submit">Send reply</button></div>
+      </form>
+    </details>
+    <form method="post" action="/admin/feedback/<%= f.id %>/status" class="inline">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="show" value="<%= show %>">
+      <input type="hidden" name="status" value="<%= f.status === 'open' ? 'closed' : 'open' %>">
+      <button class="btn btn-small" type="submit"><%= f.status === 'open' ? 'Close without replying' : 'Reopen' %></button>
+    </form>
+    <% if (f.status === 'closed') { %><span class="small muted">Closed<%= f.closed_by_name ? ` by ${f.closed_by_name}` : '' %> <%= fmtDate(f.closed_at) %></span><% } %>
+  </section>
+<% }) %>
+<%- include('../partials/foot') %>

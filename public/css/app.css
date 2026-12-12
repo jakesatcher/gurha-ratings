@@ -766,3 +766,17 @@ html { scroll-padding-top: 1rem; }
 .dup-filters input, .dup-filters select { margin: 0; }
 .dup-manual { margin-top: .9rem; }
 .dup-manual > summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
+
+/* ---------- Feedback ---------- */
+.footer-links { margin-top: .35rem; }
+.footer-links a { color: inherit; }
+.fb-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-bottom: .35rem; }
+.fb-from { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.fb-idea { background: var(--ok-bg); color: var(--ok-text); }
+.fb-problem { background: var(--err-bg); color: var(--err-text); }
+.fb-question { background: var(--info-bg); color: var(--info-text); }
+.fb-closed { opacity: .8; }
+.fb-item > form.inline { margin-right: .5rem; }
+.fb-kinds { border: 0; padding: 0; margin: .25rem 0; gap: .35rem; }
+.fb-kinds legend { font-weight: 600; margin-bottom: .35rem; padding: 0; }
+.fb-answer { margin-top: .5rem; padding: .45rem .65rem; border-left: 3px solid var(--brand-2); background: var(--surface-2); border-radius: 6px; }

@@ -2,6 +2,7 @@
 <div class="footer-ad"><%- include('ad', { slot: 'footer' }) %></div>
 <footer class="footer">
   <p>GURHA Recreational Hockey · <em>Rate what you see — not what you think.</em></p>
+  <p class="footer-links"><a href="/help">User guide</a> · <a href="/feedback<%= locals.path && locals.path !== "/feedback" ? `?from=${encodeURIComponent(locals.path)}` : "" %>">Send feedback or a suggestion</a></p>
 </footer>
 </body>
 </html>

@@ -1412,3 +1412,65 @@ test('duplicates: fuzzy name matching, filters, manual compare, and merges that 
   const spots = await h.db.many(`${h.SPOTS} WHERE p.id = $1`, [michael]);
   assert.strictEqual(spots.length, 1, 'one Fuzz FC spot');
 });
+
+test('feedback: anyone can send it, admins are emailed, reply from the site, and signed-in senders see replies', async () => {
+  await h.createUser({ email: 'fb-admin@test.com', name: 'Fb Admin', role: 'admin' });
+  const admin = await h.login(app, 'fb-admin@test.com');
+
+  // A visitor (not signed in), from a page link in the footer
+  const anon = h.request.agent(app);
+  const form = await anon.get('/feedback?from=%2Fhow-it-works');
+  assert.strictEqual(form.status, 200);
+  assert.match(form.text, /About the page <strong>\/how-it-works<\/strong>/);
+  assert.match((await anon.get('/feedback?from=https%3A%2F%2Fevil.example')).text, /<h1>Feedback/, 'off-site addresses are ignored');
+  assert.doesNotMatch((await anon.get('/feedback?from=https%3A%2F%2Fevil.example')).text, /About the page/);
+  const bad = await anon.post('/feedback').type('form').send({ _csrf: h.csrfFrom(form.text), name: 'V', email: 'nope', message: 'short' });
+  assert.strictEqual(bad.status, 422);
+  const before = h.mailer.outbox.length;
+  const sent = await anon.post('/feedback').type('form').send({ _csrf: h.csrfFrom(form.text), name: 'Val Visitor', email: 'val.v@test.com', category: 'idea', page: '/how-it-works', message: 'Please add a dark mode toggle to the site.' });
+  assert.strictEqual(sent.status, 302);
+  assert.strictEqual(sent.headers.location, '/how-it-works');
+  const item = await h.db.one(`SELECT * FROM feedback WHERE email = 'val.v@test.com'`);
+  assert.strictEqual(item.category, 'idea');
+  const alert = h.mailer.outbox.slice(before).find((m) => m.to === 'fb-admin@test.com');
+  assert.match(alert.subject, /Site feedback \(idea or suggestion\) from Val Visitor/);
+  assert.strictEqual(alert.replyTo, 'val.v@test.com');
+  assert.match(alert.text, /\/admin\/feedback#feedback-\d+/);
+
+  // Honeypot: looks sent, nothing stored
+  await anon.post('/feedback').type('form').send({ _csrf: h.csrfFrom(form.text), name: 'Bot', email: 'bot@test.com', message: 'Buy cheap things now!!!', website: 'x' });
+  assert.strictEqual(await h.db.one(`SELECT id FROM feedback WHERE email = 'bot@test.com'`), null);
+
+  // Admins see it and reply; the reply is emailed and closes the item
+  const list = await admin.get('/admin/feedback');
+  assert.match(list.text, /Please add a dark mode toggle/);
+  assert.match(list.text, /Open \(1\)/);
+  const r = await h.post(admin, `/admin/feedback/${item.id}/reply`, { subject: 'Re: dark mode', body: 'Good idea, it is on the list.', sign: 'on', close: 'on' }, '/admin/feedback');
+  assert.strictEqual(r.status, 302);
+  const reply = h.mailer.outbox.find((m) => m.to === 'val.v@test.com');
+  assert.strictEqual(reply.subject, 'Re: dark mode');
+  assert.match(reply.text, /Hi Val Visitor,\n\nGood idea, it is on the list\.\n\nFb Admin/);
+  assert.match(reply.text, /> Please add a dark mode toggle/);
+  assert.strictEqual(reply.replyTo, 'fb-admin@test.com');
+  assert.strictEqual((await h.db.one('SELECT status FROM feedback WHERE id = $1', [item.id])).status, 'closed');
+  assert.match((await admin.get('/admin/feedback?show=closed')).text, /Good idea, it is on the list/);
+  await h.post(admin, `/admin/feedback/${item.id}/status`, { status: 'open' }, '/admin/feedback');
+  assert.strictEqual((await h.db.one('SELECT status FROM feedback WHERE id = $1', [item.id])).status, 'open');
+
+  // Only admins
+  await h.createUser({ email: 'fb-player@test.com', name: 'Fb Player', role: 'player' });
+  const pl = await h.login(app, 'fb-player@test.com');
+  assert.notStrictEqual((await pl.get('/admin/feedback')).status, 200);
+  assert.notStrictEqual((await h.post(pl, `/admin/feedback/${item.id}/reply`, { body: 'hi there' }, '/feedback')).status, 302);
+
+  // A signed-in sender sees their feedback and the reply
+  await h.post(pl, '/feedback', { name: 'Fb Player', email: 'fb-player@test.com', category: 'problem', message: 'The roster builder search is slow on my phone.' }, '/feedback');
+  const mine = await h.db.one(`SELECT id FROM feedback WHERE email = 'fb-player@test.com'`);
+  await h.post(admin, `/admin/feedback/${mine.id}/reply`, { body: 'Thanks, we will look into it.' }, '/admin/feedback');
+  const page = await pl.get('/feedback');
+  assert.match(page.text, /Your feedback/);
+  assert.match(page.text, /The roster builder search is slow/);
+  assert.match(page.text, /Thanks, we will look into it\./);
+  assert.match(page.text, /value="fb-player@test\.com"/, 'name and email filled in');
+  assert.match((await pl.get('/players')).text, /href="\/feedback\?from=%2Fplayers"/, 'footer link');
+});

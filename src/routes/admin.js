@@ -28,6 +28,7 @@ router.use(require('./admin-people'));
 router.use(require('./admin-email'));
 router.use(require('./admin-paper'));
 router.use(require('./admin-raters'));
+router.use(require('./admin-feedback'));
 
 const id = (req) => Number(req.params.id) || 0;
 
