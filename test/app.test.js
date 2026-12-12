@@ -1336,3 +1336,26 @@ test('old hostnames (REDIRECT_HOSTS) forward to APP_URL with the path; health ch
   }
   assert.strictEqual((await h.request(app).get('/how-it-works').set('Host', 'robertmagnusmissesthe.net')).status, 200, 'no redirect unless configured');
 });
+
+test('user guide: open to everyone, with player and captain sections; captains get a link to their team', async () => {
+  const anon = await h.request(app).get('/help');
+  assert.strictEqual(anon.status, 200);
+  assert.match(anon.text, /<h1>User guide<\/h1>/);
+  assert.match(anon.text, /For players/);
+  assert.match(anon.text, /For captains/);
+  for (const id of ['appeal', 'request', 'suggest', 'roster', 'builder', 'exports']) assert.match(anon.text, new RegExp(`id="${id}"`));
+  assert.ok(!anon.headers['set-cookie'], 'no session cookie for a reader');
+  assert.match(anon.text, /href="\/help"/, 'in the signed-out menu');
+
+  await h.createUser({ email: 'help-admin@test.com', name: 'Help Admin', role: 'admin' });
+  const admin = await h.login(app, 'help-admin@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Hal', last_name: 'Helper', team: 'Help Desk', division: 'D3' }, '/admin/players/new');
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Help Desk'`);
+  const cap = await h.createUser({ email: 'help-cap@test.com', name: 'Help Captain', role: 'captain' });
+  await h.db.query('UPDATE users SET captain_team_id = $1 WHERE id = $2', [team.id, cap.id]);
+  assert.doesNotMatch((await admin.get('/help')).text, /You're the captain of/);
+  const captain = await h.login(app, 'help-cap@test.com');
+  const page = await captain.get('/help');
+  assert.match(page.text, new RegExp(`You're the captain of <strong>Help Desk</strong>\\. <a href="/teams/${team.id}">`));
+  assert.match(page.text, new RegExp(`href="/roster-builder\\?team=${team.id}"`));
+});

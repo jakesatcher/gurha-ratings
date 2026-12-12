@@ -740,3 +740,10 @@ html { scroll-padding-top: 1rem; }
   .rb-table tr { break-inside: avoid; }
   .rb-sub input { appearance: auto; }
 }
+
+/* ---------- User guide ---------- */
+.help-part { margin: 1.75rem 0 .75rem; font-size: 1.6rem; }
+.help-intro { margin: -.4rem 0 1rem; color: var(--muted); font-weight: 600; }
+.how ol, .how ul { padding-left: 1.25rem; }
+.how li { margin-bottom: .4rem; }
+.how li .team-score { font-size: .8rem; }

@@ -1,0 +1,161 @@
+<%- include('../partials/head') %>
+<section class="card how">
+  <h1>User guide</h1>
+  <p class="lead">How to use GURHA Ratings: one section for every player, and one for team captains, who can do everything a player can plus look after their team's roster.</p>
+  <nav class="how-toc small" aria-label="On this page">
+    <strong>Players:</strong>
+    <a href="#account">Your account</a> · <a href="#find">Find a rating</a> · <a href="#read">Reading a player page</a> · <a href="#appeal">Appeal a rating</a> · <a href="#request">Request a rating</a> · <a href="#suggest">Suggest a rating</a> · <a href="#teams">Teams &amp; caps</a> · <a href="#more">Analytics &amp; more</a>
+    <br><strong>Captains:</strong>
+    <a href="#captain">Becoming a captain</a> · <a href="#roster">Managing your roster</a> · <a href="#builder">Roster builder</a> · <a href="#exports">Printing &amp; CSV files</a> · <a href="#captain-limits">What captains can't do</a>
+  </nav>
+  <% if (myTeam) { %>
+    <p class="alert alert-info">You're the captain of <strong><%= myTeam.name %></strong>. <a href="/teams/<%= myTeam.id %>">Go to your team</a> · <a href="/roster-builder?team=<%= myTeam.id %>">Open it in the roster builder</a></p>
+  <% } %>
+</section>
+
+<h2 class="help-part">For players</h2>
+
+<section class="card how" id="account">
+  <h2>Your account</h2>
+  <ul>
+    <li><strong>Anyone can look up a rating</strong> without an account: use the search on the <a href="/">home page</a>.</li>
+    <li><strong>Sign up</strong> on the <a href="/register">Sign up</a> page as a <em>Player</em>. We email you a link; click it within 48 hours to confirm your address and you're signed in. No approval is needed.</li>
+    <li><strong>Sign in</strong> with your email and password. Player accounts don't need a second sign-in code. Forgot your password? Use <a href="/forgot">Reset password</a> on the sign-in page.</li>
+    <li><strong>My account</strong> (in the menu) is where you change your password.</li>
+    <li><strong>Seasons:</strong> the season picker under the menu switches the whole site to an earlier season. The current season is shown by default.</li>
+    <li>A player account is <strong>read-only</strong>: you can see ratings, teams and reports, and send appeals, requests and suggestions, but you can't change a rating or a roster.</li>
+  </ul>
+</section>
+
+<section class="card how" id="find">
+  <h2>Find your rating</h2>
+  <ul>
+    <li><strong>Not signed in:</strong> type a name on the <a href="/">home page</a> and open the player. You'll see their final rating, level and teams.</li>
+    <li><strong>Signed in:</strong> open <strong>Players</strong> in the menu. Search by name, team or jersey number, or open a league and then a team to see everyone on it.</li>
+    <li>If you can't find yourself, you may not be on this season's roster yet. Use <a href="#request">Request a rating</a> and tell the committee your team and number.</li>
+  </ul>
+</section>
+
+<section class="card how" id="read">
+  <h2>Reading a player page</h2>
+  <ul>
+    <li><strong>Final rating</strong> is the average of every rater's points this season, on a 0–<%= levels.MAX_POINTS %> scale. <strong>Level</strong> (BEG, D2, D1, C2, C1/B2, B1/A2, A) comes from that average. <a href="/how-it-works#points">How points become a level</a>.</li>
+    <li><strong>Submitted ratings</strong> lists each rating. Raters are shown as "Rater 1", "Rater 2" and so on. A <em>suggested</em> tag means a player's suggestion was approved by the committee.</li>
+    <li>A <em>disqualified</em> rating was set aside by an admin and doesn't count toward the average.</li>
+    <li><strong>3rd review:</strong> when two raters disagree by a lot, the player is flagged for a third rating before the level settles.</li>
+    <li><strong>Season history</strong> shows your level in earlier seasons.</li>
+  </ul>
+</section>
+
+<section class="card how" id="appeal">
+  <h2>Appeal a rating</h2>
+  <p>Think a rating is wrong? Send an appeal to the rating committee.</p>
+  <ol>
+    <li>Open the player's page and click <strong>Appeal rating</strong>. This works whether or not you're signed in.</li>
+    <li>Enter your name and email (filled in for you when you're signed in), say whether you're the player, a captain, a teammate and so on, and choose the rating you think is right.</li>
+    <li>Explain why the current rating is inaccurate (at least 20 characters). Specifics from games help most.</li>
+    <li><em>Optional:</em> tick <strong>Ask the committee to watch my next game</strong> and give the date and time of the next game, so a rater can reevaluate in person.</li>
+    <li>Click <strong>Send appeal</strong>. The committee reviews every appeal and may reply to your email.</li>
+  </ol>
+</section>
+
+<section class="card how" id="request">
+  <h2>Request a rating</h2>
+  <p>Use this when a player hasn't been rated yet, isn't listed at all, or you'd like them rated again.</p>
+  <ul>
+    <li><strong>For a listed player:</strong> on their page, click <strong>Request a new rating</strong>.</li>
+    <li><strong>For someone not listed:</strong> use <a href="/request-rating">Request a rating</a> (also linked from search when there's no match). Give their name, and their team and number if you know them.</li>
+    <li>Add the date and time of their next game if you can, so a rater can come and watch, plus anything the committee should know.</li>
+  </ul>
+</section>
+
+<section class="card how" id="suggest">
+  <h2>Suggest a rating</h2>
+  <p>Signed-in players can suggest a rating for any player on this season's roster, including teammates and themselves, while ratings are open.</p>
+  <ol>
+    <li>Open the player's page and click <strong>Suggest a rating</strong>.</li>
+    <li>Pick the level you've seen them play at, then <strong>Low</strong>, <strong>Medium</strong> or <strong>High</strong> within it.</li>
+    <li>Say why: what you've seen in games. This is required.</li>
+    <li>Click <strong>Send suggestion</strong>. A rater or admin reviews it. If it's approved, it's added as one more rating in the player's average; if not, it isn't counted.</li>
+  </ol>
+  <p class="small muted">You can have one suggestion waiting per player. The player page shows whether yours is waiting, approved or not approved.</p>
+</section>
+
+<section class="card how" id="teams">
+  <h2>Teams, scores and caps</h2>
+  <ul>
+    <li><strong>Teams</strong> in the menu lists every league, then each team as a card.</li>
+    <li><strong>Score</strong> is the sum of the regular players' final ratings, shown against the league's <strong>cap</strong> (<%= rosterSize %> × the middle points of the league's level). Subs don't count, and unrated players count as 0.
+      The color shows where the team stands: <span class="team-score score-green"><strong>green</strong></span> at or under, <span class="team-score score-yellow"><strong>yellow</strong></span> up to 5 over, <span class="team-score score-orange"><strong>orange</strong></span> 5–10 over, <span class="team-score score-red"><strong>red</strong></span> more than 10 over.</li>
+    <li><strong>Avg / player</strong> is the average of the rated regular players, shown against the cap's share per player (cap ÷ <%= rosterSize %>).</li>
+    <li>Open a team card for its summary: every player, their rating and level, and the team's totals.</li>
+  </ul>
+</section>
+
+<section class="card how" id="more">
+  <h2>Analytics, the roster builder and exports</h2>
+  <ul>
+    <li><strong>Analytics</strong> shows league-wide insights: how the leagues compare, rating spread, team rankings and players who play in more than one league. Each update has its own link, and the menu at the top lists earlier updates.</li>
+    <li><strong>Roster builder</strong> and <strong>printing or downloading CSV files</strong> are open to every signed-in user. They're explained in the <a href="#builder">captains' section</a> below.</li>
+    <li><strong><a href="/how-it-works">How it works</a></strong> explains the rating scale, levels, caps and the December 2026 points change.</li>
+  </ul>
+</section>
+
+<h2 class="help-part" id="captains">For captains</h2>
+<p class="help-intro">Captains can do everything a player can, plus the following for their own team.</p>
+
+<section class="card how" id="captain">
+  <h2>Becoming a captain</h2>
+  <ul>
+    <li>First, <a href="/register">sign up</a> for a player account.</li>
+    <li>Then ask a rater or an admin to make you captain. They enter your account email on your team's page. You're captain of one team.</li>
+    <li>Captains sign in with a second step: after your password, you'll set up an authenticator app or email codes the first time, and confirm a code each time you sign in.</li>
+  </ul>
+</section>
+
+<section class="card how" id="roster">
+  <h2>Managing your roster</h2>
+  <p>Go to your team: <strong>Players</strong> → your league → your team (or use the link at the top of this page).</p>
+  <ul>
+    <li><strong>Add a player:</strong> click <strong>+ Add player</strong>, enter first name, last name and number, and click <strong>Add player</strong>. If the player already has a rating with another team this season, ask an admin to add them to your team instead, so their rating comes with them.</li>
+    <li><strong>Fix a name or number:</strong> click <strong>Edit</strong> next to the player, change the name or their number on your team, and click <strong>Save</strong>.</li>
+    <li><strong>Get new players rated:</strong> a player you add starts unrated (counted as 0 in your Score). Use <a href="#request">Request a rating</a> with their next game time so a rater can watch.</li>
+    <li>Every change is recorded with your name in the league's audit log.</li>
+  </ul>
+</section>
+
+<section class="card how" id="builder">
+  <h2>Roster builder</h2>
+  <p><strong>Roster builder</strong> in the menu lets you model how your team's points would look with different players. <strong>It never changes a real roster.</strong></p>
+  <ol>
+    <li><strong>Start from a roster:</strong> choose a team. Captains start on their own team. The page shows the team's real players with their ratings.</li>
+    <li><strong>Remove</strong> a player with <strong>×</strong>. They move to "Taken off the roster", where <strong>Put back</strong> restores them.</li>
+    <li><strong>Add</strong> anyone in the season: type at least two letters of their name under <strong>Find a player</strong> and click them. Their current team is shown so you pick the right person.</li>
+    <li><strong>Add a hypothetical player</strong> (someone not rated or not listed yet): give an optional name and pick a level, e.g. "C2 Medium (8)".</li>
+    <li>Tick <strong>Sub</strong> for anyone who would only sub. Subs don't count toward the Score.</li>
+    <li>Watch the <strong>Score</strong> and <strong>Avg / player</strong> at the top. They update as you go, with how far you are under or over the cap and the change from the real roster.</li>
+    <li><strong>Reset to the real roster</strong> starts over. Nothing is saved when you leave the page, so print or download first if you want to keep a model.</li>
+  </ol>
+</section>
+
+<section class="card how" id="exports">
+  <h2>Printing and CSV files</h2>
+  <p>CSV files open in Excel, Google Sheets or Numbers. Every export can be printed.</p>
+  <ul>
+    <li><strong>Your team:</strong> Teams → your league → your team card → <strong>Export CSV</strong>. You get every player with number, rating and level, then the <strong>Team points total</strong> (with the cap) and <strong>Average per player</strong>.</li>
+    <li><strong>A whole league:</strong> Teams → your league → <strong>Export league</strong> (a printable page with a <strong>Download CSV</strong> button) or <strong>CSV</strong>.</li>
+    <li><strong>Every league:</strong> Teams → <strong>Export all</strong> or <strong>CSV</strong>.</li>
+    <li><strong>Roster builder model:</strong> <strong>Print</strong> gives a clean sheet marked "not an official roster". <strong>Download CSV</strong> saves the model: each player (on roster, added, hypothetical, sub), the players you took off, and the totals. Both work at any point while you're building.</li>
+  </ul>
+</section>
+
+<section class="card how" id="captain-limits">
+  <h2>What captains can't do</h2>
+  <ul>
+    <li><strong>Change ratings.</strong> Only the rating committee rates. Use <a href="#appeal">Appeal</a>, <a href="#request">Request</a> or <a href="#suggest">Suggest</a> instead.</li>
+    <li><strong>Remove a player from the roster, or move one to another team.</strong> Ask an admin. (The roster builder is the place to try out changes.)</li>
+    <li><strong>Edit other teams' rosters.</strong></li>
+  </ul>
+  <p class="small muted">Questions the guide doesn't answer? Ask your league's rating committee.</p>
+</section>
+<%- include('../partials/foot') %>

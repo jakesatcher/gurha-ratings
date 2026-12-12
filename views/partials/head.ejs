@@ -28,6 +28,7 @@
         <a href="/reviews" class="<%= path.startsWith('/reviews') ? 'active' : '' %>">Reviews</a>
       <% } %>
       <a href="/how-it-works" class="<%= path === '/how-it-works' ? 'active' : '' %>">How it works</a>
+      <a href="/help" class="<%= path === '/help' ? 'active' : '' %>">Help</a>
       <% if (currentUser.role === 'admin') { %>
         <a href="/admin" class="<%= path.startsWith('/admin') ? 'active' : '' %>">Admin</a>
       <% } %>
@@ -41,6 +42,7 @@
     <nav class="nav" aria-label="Main">
       <a href="/" class="<%= path === '/' || path.startsWith('/player/') ? 'active' : '' %>">Player ratings</a>
       <a href="/how-it-works" class="<%= path === '/how-it-works' ? 'active' : '' %>">How it works</a>
+      <a href="/help" class="<%= path === '/help' ? 'active' : '' %>">Help</a>
       <a href="/login" class="<%= path === '/login' ? 'active' : '' %>">Sign in</a>
       <a href="/register" class="<%= path === '/register' ? 'active' : '' %>">Sign up</a>
     </nav>

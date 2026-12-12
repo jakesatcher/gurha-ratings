@@ -127,6 +127,14 @@ router.get('/how-it-works', async (req, res) => {
   });
 });
 
+// User guide: a players section and a captains section. Open to everyone.
+router.get('/help', async (req, res) => {
+  const myTeam = req.user && req.user.isCaptain
+    ? await db.one('SELECT id, name FROM teams WHERE id = $1', [req.user.captain_team_id])
+    : null;
+  res.render('public/help', { title: 'User guide', myTeam, rosterSize: require('../lib/teamscore').ROSTER_SIZE });
+});
+
 // "Contest rating" was renamed "Appeal rating"; old links still work.
 router.get('/player/:id/contest', (req, res) => res.redirect(301, `/player/${Number(req.params.id) || 0}/appeal`));
 
