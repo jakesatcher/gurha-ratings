@@ -36,6 +36,7 @@ async function seasonModel(season) {
       const r = rules(t.division);
       return {
         id: t.id, name: t.name, division: t.division || null, cap: c ? c.cap : null,
+        size: c ? c.rosterSize : TS.ROSTER_SIZE, per: c ? c.perPlayer : null,
         rules: r ? { mx: r.maxRating, tr: r.topRating, mt: r.maxTop } : null,
         ex: [...exceptions(t.id).keys()],
       };
@@ -159,7 +160,7 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
     }),
     [],
     [teamName, 'Team points total', '', `${regulars.length} regulars`, cap !== null ? `Cap ${f2(cap)}${over > 0 ? ` (${f2(over)} over)` : ` (${f2(-over)} under)`}` : 'No cap', f2(score), ''],
-    [teamName, 'Average per player', '', `${rated.length} rated`, cap !== null ? `Cap share ${f2(cap / TS.ROSTER_SIZE)}` : '', f2(avg), avg !== null ? levels.levelForScore(avg) : ''],
+    [teamName, 'Average per player', '', `${rated.length} rated`, cap !== null ? `Cap share ${f2(team.per)}` : '', f2(avg), avg !== null ? levels.levelForScore(avg) : ''],
     [teamName, 'Compliance', '', '', !check.hasRules ? 'No rules set' : check.ok ? 'OK' : `Out of compliance: ${check.issues.join(' ')}`, '', ''],
   ]);
   const fileName = `gurha-roster-model-${teamName}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

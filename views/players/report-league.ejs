@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1><%= league.name %></h1>
-    <p class="muted page-sub"><%= season.name %> · <%= league.teams.length %> teams · <% const ci = league.capInfo; %><%= ci ? (ci.source === 'override' ? `cap ${fmt(ci.cap)} points per team (set by an admin)` : `cap ${fmt(ci.cap)} points per team (${rosterSize} × ${ci.mid}, the middle points of ${ci.level})`) : 'no cap: the league name isn\'t a level' %></p>
+    <p class="muted page-sub"><%= season.name %> · <%= league.teams.length %> teams · <% const ci = league.capInfo; %><%= ci ? (ci.source === 'override' ? `cap ${fmt(ci.cap)} points per team (${ci.rosterSize} × ${fmt(ci.perPlayer)}, set by an admin)` : `cap ${fmt(ci.cap)} points per team (${rosterSize} × ${ci.mid}, the middle points of ${ci.level})`) : 'no cap: the league name isn\'t a level' %></p>
   </div>
   <div class="actions">
     <a class="btn btn-small" href="/reports/export?league=<%= league.key %>">Export league</a>
@@ -15,7 +15,7 @@
 <section class="card league-rules">
   <h2>League rules <span class="muted small">· <%= season.name %></span></h2>
   <ul class="small rules-list">
-    <li><strong>Points cap:</strong> <%= league.cap !== null ? `${fmt(league.cap)} per team (${rosterSize} × ${fmt(league.cap / rosterSize)} per player)` : 'none' %><%= ci && ci.source === 'auto' ? ' · automatic' : '' %></li>
+    <li><strong>Points cap:</strong> <%= league.cap !== null ? `${fmt(league.cap)} per team (${ci.rosterSize} players × ${fmt(ci.perPlayer)} points)` : 'none' %><%= ci && ci.source === 'auto' ? ' · automatic' : '' %></li>
     <li><strong>Highest rating allowed:</strong> <%= lr.maxRating !== null && lr.maxRating !== undefined ? fmt(lr.maxRating) : 'not set' %></li>
     <li><strong>Players over a rating:</strong> <%= lr.topRating !== null && lr.topRating !== undefined ? `at most ${lr.maxTop} rated over ${fmt(lr.topRating)}` : 'not set' %></li>
   </ul>
@@ -24,8 +24,19 @@
     <form method="post" action="/admin/league-rules" class="rules-form">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <input type="hidden" name="division" value="<%= league.division || '' %>">
-      <label>Points cap per player <small class="muted">(× <%= rosterSize %>; blank = automatic<%= ci && (ci.autoCap || ci.source === 'auto') ? ` ${fmt((ci.source === 'auto' ? ci.cap : ci.autoCap) / rosterSize)}` : '' %>)</small>
-        <input name="cap_per_player" type="number" min="0" max="20" step="0.01" inputmode="decimal" value="<%= ci && ci.source === 'override' ? Number((ci.cap / rosterSize).toFixed(2)) : '' %>"></label>
+      <fieldset class="cap-calc" data-cap-calc>
+        <legend>Points cap</legend>
+        <div class="cap-calc-row">
+          <label>Roster size
+            <input name="roster_size" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="<%= rosterSize %>" value="<%= ci && ci.source === 'override' ? ci.rosterSize : '' %>"></label>
+          <span class="cap-op" aria-hidden="true">×</span>
+          <label>Points per player
+            <input name="cap_per_player" type="number" min="0" max="20" step="0.01" inputmode="decimal" placeholder="<%= ci && ci.mid !== undefined ? ci.mid : '' %>" value="<%= ci && ci.source === 'override' ? Number(ci.perPlayer.toFixed(2)) : '' %>"></label>
+          <span class="cap-op" aria-hidden="true">=</span>
+          <output class="cap-result" data-cap-result data-auto="<%= ci && (ci.source === 'auto' || ci.autoCap) ? fmt(ci.source === 'auto' ? ci.cap : ci.autoCap) : '' %>"><%= ci ? fmt(ci.cap) : '—' %></output>
+        </div>
+        <small class="muted">Roster size defaults to <%= rosterSize %>. Leave points per player blank for the automatic cap<%= ci && (ci.autoCap || ci.source === 'auto') ? ` (${rosterSize} × ${ci.mid} = ${fmt(ci.source === 'auto' ? ci.cap : ci.autoCap)})` : '' %>.</small>
+      </fieldset>
       <label>Highest rating allowed
         <input name="max_rating" type="number" min="0" max="20" step="0.01" inputmode="decimal" value="<%= lr.maxRating !== null && lr.maxRating !== undefined ? lr.maxRating : '' %>"></label>
       <label>Players allowed over
@@ -41,7 +52,7 @@
   <span class="team-score score-yellow"><strong>Yellow</strong></span> up to 5 over ·
   <span class="team-score score-orange"><strong>Orange</strong></span> 5–10 over ·
   <span class="team-score score-red"><strong>Red</strong></span> more than 10 over.
-  Score is the sum of the regular players' final ratings (subs and goalies don't count; unrated players count 0). Avg / player is over rated regular players (not goalies), next to the cap's share per player (cap ÷ <%= rosterSize %>).
+  Score is the sum of the regular players' final ratings (subs and goalies don't count; unrated players count 0). Avg / player is over rated regular players (not goalies), next to the cap's share per player (cap ÷ <%= ci ? ci.rosterSize : rosterSize %>).
 </p>
 
 <div class="team-grid">

@@ -1,6 +1,6 @@
 <%# A team's compliance with its league's rules. Locals: c (compliance), rules, score ({ cap, capInfo }), compact (optional: one-line pill) %>
 <% const r = locals.rules || {}; const cap = score && score.cap !== undefined ? score.cap : null;
-   const ruleText = [cap !== null ? `Cap ${fmt(cap)}${score.capInfo && score.capInfo.source === 'override' ? ` (${rosterSize} × ${fmt(cap / rosterSize)})` : ''}` : null,
+   const ruleText = [cap !== null ? `Cap ${fmt(cap)}${score.capInfo && score.capInfo.source === 'override' ? ` (${score.capInfo.rosterSize} × ${fmt(score.capInfo.perPlayer)})` : ''}` : null,
      r.maxRating !== null && r.maxRating !== undefined ? `highest rating ${fmt(r.maxRating)}` : null,
      r.topRating !== null && r.topRating !== undefined && r.maxTop !== null ? `at most ${r.maxTop} over ${fmt(r.topRating)}` : null].filter(Boolean).join(' · '); %>
 <% if (locals.compact) { %>

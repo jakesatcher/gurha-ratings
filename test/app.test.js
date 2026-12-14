@@ -1585,11 +1585,11 @@ test('team rules: points cap per player, highest rating, players over a threshol
   assert.strictEqual((await h.post(rater, '/admin/league-rules', { division: 'D3', max_rating: '5' }, '/reports/leagues/D3')).status, 403);
   await h.post(admin, '/admin/league-rules', { division: 'D3', max_rating: '5', top_rating: '4' }, '/reports/leagues/D3');
   assert.strictEqual(await h.db.one(`SELECT 1 AS x FROM league_rules WHERE division = 'D3'`), null, 'threshold without a count');
-  await h.post(admin, '/admin/league-rules', { division: 'D3', cap_per_player: '2.75', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
+  await h.post(admin, '/admin/league-rules', { division: 'D3', roster_size: '', cap_per_player: '2.75', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
   const season = await h.db.one('SELECT id FROM seasons WHERE is_current');
   assert.strictEqual(Number((await h.db.one(`SELECT max_points FROM league_caps WHERE season_id = $1 AND division = 'D3'`, [season.id])).max_points), 46.75);
   const league = await admin.get('/reports/leagues/D3');
-  assert.match(league.text, /Points cap:<\/strong> 46\.75 per team \(17 × 2\.75 per player\)/);
+  assert.match(league.text, /Points cap:<\/strong> 46\.75 per team \(17 players × 2\.75 points\)/);
   assert.match(league.text, /at most 2 rated over 4\.00/);
   assert.match(league.text, /✕ Out of compliance \(2\)/);
   assert.match((await admin.get('/reports/teams')).text, /✕ 1 team out of compliance/);
@@ -1632,4 +1632,20 @@ test('team rules: points cap per player, highest rating, players over a threshol
   // Removing the exception puts the team back out of compliance
   await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'remove', player_id: ids.Ace }, `/teams/${team.id}`);
   assert.match((await admin.get(`/teams/${team.id}`)).text, /✕ Out of compliance/);
+
+  // Roster size × points per player: 15 × 3 = 45; the per-player share follows
+  await h.post(admin, '/admin/league-rules', { division: 'D3', roster_size: '0', cap_per_player: '3', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
+  assert.strictEqual(Number((await h.db.one(`SELECT max_points FROM league_caps WHERE season_id = $1 AND division = 'D3'`, [season.id])).max_points), 46.75, 'roster size 0 refused');
+  await h.post(admin, '/admin/league-rules', { division: 'D3', roster_size: '15', cap_per_player: '3', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
+  const cap = await h.db.one(`SELECT * FROM league_caps WHERE season_id = $1 AND division = 'D3'`, [season.id]);
+  assert.deepStrictEqual([Number(cap.max_points), cap.roster_size, Number(cap.per_player)], [45, 15, 3]);
+  const lp = (await admin.get('/reports/leagues/D3')).text;
+  assert.match(lp, /Points cap:<\/strong> 45\.00 per team \(15 players × 3\.00 points\)/);
+  assert.match(lp, /name="roster_size"[^>]*value="15"/);
+  assert.match(lp, /name="cap_per_player"[^>]*value="3"/);
+  assert.match(lp, /<span class="ts-cap"> \/ 3\.00<\/span>/, 'avg pill shows the per-player share');
+  assert.match(lp, /src="\/static\/js\/league-rules\.js/);
+  const rb2 = JSON.parse((await admin.get(`/roster-builder?team=${team.id}`)).text.match(/<script type="application\/json" id="rb-data">([\s\S]*?)<\/script>/)[1]);
+  const t2 = rb2.teams.find((x) => x.id === team.id);
+  assert.deepStrictEqual([t2.cap, t2.size, t2.per], [45, 15, 3]);
 });

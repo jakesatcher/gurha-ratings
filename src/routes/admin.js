@@ -444,7 +444,9 @@ router.post('/league-rules', async (req, res) => {
     }
     return n;
   };
-  const perPlayer = num('cap_per_player', 'Points cap per player');
+  const perPlayer = num('cap_per_player', 'Points per player');
+  const rosterSize = num('roster_size', 'Roster size', { max: 60, int: true });
+  if (rosterSize === 0) errors.push('Roster size must be at least 1.');
   const maxRating = num('max_rating', 'Highest rating allowed');
   const topRating = num('top_rating', 'The rating threshold');
   const maxTop = num('max_top', 'Players allowed over the threshold', { max: 99, int: true });
@@ -455,14 +457,16 @@ router.post('/league-rules', async (req, res) => {
     return res.redirect(leagueUrl);
   }
   const TS = require('../lib/teamscore');
-  const cap = perPlayer === null ? null : Math.round(perPlayer * TS.ROSTER_SIZE * 100) / 100;
+  const size = rosterSize || TS.ROSTER_SIZE;
+  const cap = perPlayer === null ? null : Math.round(perPlayer * size * 100) / 100;
   await db.tx(async (c) => {
     if (cap === null) await c.query('DELETE FROM league_caps WHERE season_id = $1 AND division = $2', [req.season.id, division]);
     else {
       await c.query(
-        `INSERT INTO league_caps (season_id, division, max_points, updated_by) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (season_id, division) DO UPDATE SET max_points = EXCLUDED.max_points, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [req.season.id, division, cap, req.user.id]
+        `INSERT INTO league_caps (season_id, division, max_points, roster_size, per_player, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (season_id, division) DO UPDATE SET max_points = EXCLUDED.max_points, roster_size = EXCLUDED.roster_size,
+                per_player = EXCLUDED.per_player, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [req.season.id, division, cap, size, perPlayer, req.user.id]
       );
     }
     if (maxRating === null && topRating === null) await c.query('DELETE FROM league_rules WHERE season_id = $1 AND division = $2', [req.season.id, division]);
@@ -474,10 +478,10 @@ router.post('/league-rules', async (req, res) => {
         [req.season.id, division, maxRating, topRating, maxTop, req.user.id]
       );
     }
-    await audit(req.user.id, 'league_rules_set', 'season', req.season.id, { division, cap_per_player: perPlayer, cap, max_rating: maxRating, top_rating: topRating, max_top: maxTop }, c);
+    await audit(req.user.id, 'league_rules_set', 'season', req.season.id, { division, roster_size: size, cap_per_player: perPlayer, cap, max_rating: maxRating, top_rating: topRating, max_top: maxTop }, c);
   });
   const parts = [
-    cap === null ? 'automatic points cap' : `points cap ${cap.toFixed(2)} (${TS.ROSTER_SIZE} × ${perPlayer})`,
+    cap === null ? 'automatic points cap' : `points cap ${cap.toFixed(2)} (${size} players × ${perPlayer})`,
     maxRating === null ? null : `highest rating ${maxRating.toFixed(2)}`,
     topRating === null ? null : `at most ${maxTop} over ${topRating.toFixed(2)}`,
   ].filter(Boolean);

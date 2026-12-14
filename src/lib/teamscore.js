@@ -105,16 +105,22 @@ const capKey = (division) => division || '';
 function autoCap(division) {
   const level = levelForDivision(division);
   const band = level && BANDS.find((b) => b.level === level);
-  return band ? { cap: ROSTER_SIZE * band.mid, level, mid: band.mid, source: 'auto' } : null;
+  return band ? { cap: ROSTER_SIZE * band.mid, level, mid: band.mid, source: 'auto', rosterSize: ROSTER_SIZE, perPlayer: band.mid } : null;
 }
 
-// For one season: division → { cap, source: 'override' | 'auto', level, mid } (or null for no cap).
+// For one season: division → { cap, source: 'override' | 'auto', rosterSize, perPlayer, level, mid }
+// (or null for no cap). An admin's cap is roster size × points per player.
 async function capsFor(seasonId) {
-  const rows = await db.many('SELECT division, max_points FROM league_caps WHERE season_id = $1', [seasonId]);
-  const overrides = new Map(rows.map((r) => [r.division, Number(r.max_points)]));
+  const rows = await db.many('SELECT division, max_points, roster_size, per_player FROM league_caps WHERE season_id = $1', [seasonId]);
+  const overrides = new Map(rows.map((r) => {
+    const cap = Number(r.max_points);
+    const rosterSize = r.roster_size || ROSTER_SIZE;
+    return [r.division, { cap, rosterSize, perPlayer: r.per_player !== null ? Number(r.per_player) : roundHalfUp(cap / rosterSize, 2) }];
+  }));
   return (division) => {
     const auto = autoCap(division);
-    if (overrides.has(capKey(division))) return { ...(auto || {}), cap: overrides.get(capKey(division)), source: 'override', autoCap: auto ? auto.cap : null };
+    const o = overrides.get(capKey(division));
+    if (o) return { ...(auto || {}), ...o, source: 'override', autoCap: auto ? auto.cap : null };
     return auto;
   };
 }

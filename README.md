@@ -29,7 +29,7 @@ Approved raters search for players and score them using the official **GURHA Pla
 
 Each league has rules for the season, set by admins on the league's Teams page (**Teams → league → League rules**):
 
-- **Points cap**, entered per player and multiplied by the roster size (17): e.g. 2.75 → 46.75 per team. Blank uses the automatic cap (17 × the middle points of the league's level).
+- **Points cap** = **roster size × points per player**, both entered on the form, with the total shown as you type (e.g. 17 × 2.75 = 46.75). Roster size defaults to 17. Blank points per player uses the automatic cap (17 × the middle points of the league's level). The league's per-player figure is the "cap share" next to each team's Avg / player, in the roster builder and its CSV.
 - **Highest rating allowed**: no regular player may be rated above it (e.g. 5.00).
 - **Players allowed over a rating**: e.g. at most 2 players rated over 4.00.
 

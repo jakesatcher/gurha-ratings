@@ -108,7 +108,8 @@
     var t = totals(state.entries);
     var st = status(t.score, cap);
     var base = state.team ? totals(original(state.team.id)) : null;
-    var per = cap != null ? cap / D.rosterSize : null;
+    var size = state.team && state.team.size ? state.team.size : D.rosterSize;
+    var per = cap != null ? (state.team && state.team.per != null ? state.team.per : cap / size) : null;
     var lv = levelFor(t.avg);
     var c = compliance(state.entries, t.score, cap, state.team);
     state.flags = c.flags;
@@ -125,7 +126,7 @@
       '</div>' +
       '<p class="small muted rb-notes">' +
         (cap == null ? 'No cap for this league. ' : st.over > 0 ? '<strong>' + f2(st.over) + ' over</strong> the ' + f2(cap) + ' cap. ' : f2(-st.over) + ' under the ' + f2(cap) + ' cap. ') +
-        t.regs + ' regular player' + (t.regs === 1 ? '' : 's') + ' (' + t.rated + ' rated)' + (goalies ? ', ' + goalies + ' goalie' + (goalies === 1 ? '' : 's') + ' not counted' : '') + (t.regs > D.rosterSize ? ', more than the ' + D.rosterSize + ' a cap is based on' : '') + '. ' +
+        t.regs + ' regular player' + (t.regs === 1 ? '' : 's') + ' (' + t.rated + ' rated)' + (goalies ? ', ' + goalies + ' goalie' + (goalies === 1 ? '' : 's') + ' not counted' : '') + (cap != null && t.regs > size ? ', more than the ' + size + ' the cap is based on' : '') + '. ' +
         (base ? 'Score ' + delta(t.score, base.score) + ' · Avg ' + delta(t.avg, base.avg) : '') +
       '</p>' +
       (c.hasRules ? '<div class="compliance ' + (c.issues.length ? 'cp-out' : 'cp-ok') + '"><p class="cp-head"><strong>' + (c.issues.length ? '✕ Out of compliance' : '✓ In compliance') + '</strong> <span class="small muted">League rules: ' + esc(ruleText) + '.</span></p>' +

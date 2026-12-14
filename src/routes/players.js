@@ -442,7 +442,7 @@ async function withScores(data, seasonId) {
       t.goalieIds = new Set(t.members.filter(isGoalie).map((p) => p.id));
       t.exceptions = exceptions(t.id);
       Object.assign(t, TS.teamScore(t.members, data.summaries, isSub, isGoalie));
-      Object.assign(t, { cap: l.cap }, TS.capStatus(t.score, l.cap));
+      Object.assign(t, { cap: l.cap, capPer: l.capInfo ? l.capInfo.perPlayer : null, capInfo: l.capInfo }, TS.capStatus(t.score, l.cap));
       t.compliance = TS.compliance({ players: t.members, summaries: data.summaries, isSub, isGoalie, exceptions: t.exceptions, rules: l.rules, score: t.score, cap: l.cap });
     }
   }
@@ -460,7 +460,7 @@ async function teamCheck(team, players, summaries) {
   const ex = exceptions(team.id);
   const leagueRules = rules(team.division);
   return {
-    score: { ...score, cap, capInfo, ...TS.capStatus(score.score, cap) },
+    score: { ...score, cap, capInfo, capPer: capInfo ? capInfo.perPlayer : null, ...TS.capStatus(score.score, cap) },
     rules: leagueRules,
     exceptions: ex,
     goalieIds: new Set(players.filter(isGoalie).map((p) => p.id)),
@@ -497,7 +497,7 @@ router.get('/reports/leagues/:key', requireAuth, async (req, res) => {
   const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
   const league = data.leagues.find((l) => l.key === leagueKey(req.params.key === NO_LEAGUE ? null : req.params.key));
   if (!league) return res.status(404).render('error', { title: 'Not found', message: `That league isn't in ${req.season.name}.` });
-  res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE });
+  res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE, scripts: ['js/league-rules.js'] });
 });
 
 // ---------- Export: League, Team, Player, Number, Rating (CSV or printable page) ----------
