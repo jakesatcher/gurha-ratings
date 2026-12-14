@@ -37,7 +37,9 @@ Every team is checked against them: the team page, team summary and league cards
 
 **Exceptions**: an admin can exempt a player on a team from the two rating rules, with a reason (team page → *Add an exception*). The player is tagged *Exception*; their points still count toward the team. Exceptions are audited and follow the player through a merge.
 
-**Goalies** (position G on the team's roster spot) are tagged *Goalie* and left out of the team's points total, average per player and the rules. Set the position from the admin player form or the import.
+**Positions**: each player on a team page has a position dropdown (F Forward, D Defense, G Goalie, or blank), editable by admins, raters and that team's captain (`POST /teams/:id/roster/:pid/position`; it saves when changed, and every change is audited as `position_changed`). The position is per team spot, so a player can be a goalie on one team and a forward on another. Players see the position as text. The admin player form and the import still set positions too.
+
+**Goalies** (position G on the team's roster spot) are tagged *Goalie* and left out of the team's points total, average per player and the rules.
 
 ### Roster builder
 

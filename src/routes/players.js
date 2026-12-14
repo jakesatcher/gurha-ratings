@@ -138,6 +138,7 @@ router.get('/teams/:id', requireAuth, async (req, res) => {
     ...(await teamCheck(team, players, summaries)),
     captains: await db.many(`SELECT id, name, email FROM users WHERE role = 'captain' AND captain_team_id = $1 ORDER BY lower(name)`, [team.id]),
     canManageRoster: require('./captains').canManage(req.user, team),
+    canSetPositions: require('./captains').canSetPositions(req.user, team),
     leagueHref: `/leagues/${leagueKey(team.division)}`,
     players,
     summaries,

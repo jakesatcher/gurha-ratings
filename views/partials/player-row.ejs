@@ -1,6 +1,9 @@
-<%# One player in a list. Locals: p (roster row), s (summary), rated (bool), and optionally jersey/isSub for a team view. %>
-<% const j = locals.jersey !== undefined ? locals.jersey : p.jersey_number; %>
-<li class="player-row" id="player-<%= p.id %>">
+<%# One player in a list. Locals: p (roster row), s (summary), rated (bool), and optionally jersey/isSub for a team view,
+    position (this team's position) and positionAction (form URL when the viewer may change it). %>
+<% const j = locals.jersey !== undefined ? locals.jersey : p.jersey_number;
+   const pos = locals.position !== undefined ? locals.position : p.position;
+   const posNames = { F: 'Forward', D: 'Defense', G: 'Goalie' }; %>
+<li class="player-row<%= locals.positionAction ? ' has-pos' : '' %>" id="player-<%= p.id %>">
   <a class="player-link" href="/players/<%= p.id %>">
     <span class="jersey"><%= j ? '#' + j : '–' %></span>
     <span class="player-main">
@@ -13,14 +16,24 @@
       </span>
       <% if (!locals.hideTeams) { %>
         <span class="player-meta"><%= [p.memberships.map(function (m) { return (m.team || 'No team') + (m.is_sub ? ' (sub)' : ''); }).join(', '), p.position ? ({F:'Forward',D:'Defense',G:'Goalie'})[p.position] : null].filter(Boolean).join(' · ') || '—' %></span>
-      <% } else if (p.position) { %>
-        <span class="player-meta"><%= ({F:'Forward',D:'Defense',G:'Goalie'})[p.position] %></span>
+      <% } else if (pos && !locals.positionAction) { %>
+        <span class="player-meta"><%= posNames[pos] %></span>
       <% } %>
       <% if (p.added_note) { %><span class="player-meta player-note">“<%= p.added_note %>”</span><% } %>
       <span class="player-meta"><%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) + (s.count ? ' · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : '') : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : 'No ratings yet' %></span>
     </span>
     <span class="player-score"><%- include('level', { level: s.level }) %></span>
   </a>
+  <% if (locals.positionAction) { %>
+    <form method="post" action="<%= positionAction %>" class="pos-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <select name="position" data-autosubmit aria-label="Position for <%= p.first_name %> <%= p.last_name %>" title="Position">
+        <option value="" <%= !pos ? 'selected' : '' %>>—</option>
+        <% Object.keys(posNames).forEach(function (k) { %><option value="<%= k %>" <%= pos === k ? 'selected' : '' %>><%= k %> · <%= posNames[k] %></option><% }) %>
+      </select>
+      <noscript><button class="btn btn-small" type="submit">Save</button></noscript>
+    </form>
+  <% } %>
   <% if (locals.editHref) { %><a class="btn btn-small" href="<%= editHref %>">Edit</a><% } %>
   <% if (rated) { %>
     <span class="rated-mark" title="You rated this player">✓<span class="hide-sm"> Rated</span></span>

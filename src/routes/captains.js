@@ -17,6 +17,9 @@ const playerId = (req) => Number(req.params.pid) || 0;
 
 // Admins can manage any roster; a captain only their own team.
 const canManage = (user, team) => Boolean(user) && (user.role === 'admin' || (user.isCaptain && user.captain_team_id === team.id));
+// Positions on a roster: admins, raters, and the team's captain.
+const canSetPositions = (user, team) => Boolean(user) && (user.canRate || canManage(user, team));
+const POSITIONS = { F: 'Forward', D: 'Defense', G: 'Goalie' };
 
 async function loadTeam(req, res) {
   const team = await db.one('SELECT * FROM teams WHERE id = $1', [teamId(req)]);
@@ -155,5 +158,45 @@ router.post('/teams/:id/roster/:pid', requireAuth, async (req, res) => {
   res.redirect(`/teams/${team.id}#player-${player.id}`);
 });
 
+// ---------- Positions (admins, raters, the team's captain) ----------
+
+// A player's position on this team (F, D, G or blank). A goalie doesn't count toward the team's
+// points, average or rules, so every change is audited.
+router.post('/teams/:id/roster/:pid/position', requireAuth, async (req, res) => {
+  const team = await loadTeam(req, res);
+  if (!team) return;
+  if (!canSetPositions(req.user, team)) {
+    return res.status(403).render('error', { title: 'Not allowed', message: `Only admins, raters and ${team.name}'s captain can change positions.` });
+  }
+  const back = `/teams/${team.id}#player-${playerId(req)}`;
+  const raw = String(req.body.position || '').trim().toUpperCase();
+  if (raw && !POSITIONS[raw]) {
+    req.flash('error', 'Choose F (Forward), D (Defense) or G (Goalie).');
+    return res.redirect(back);
+  }
+  const spot = await db.one(
+    `SELECT tr.id, tr.position, p.id AS player_id, p.first_name, p.last_name
+       FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id
+      WHERE tr.team_id = $1 AND p.id = $2
+      ORDER BY tr.is_sub, tr.id LIMIT 1`,
+    [team.id, playerId(req)]
+  );
+  if (!spot) {
+    req.flash('error', `That player isn't on ${team.name}.`);
+    return res.redirect(`/teams/${team.id}`);
+  }
+  const position = raw || null;
+  const who = `${spot.first_name} ${spot.last_name}`;
+  if ((spot.position || null) === position) {
+    req.flash('info', `${who} is already ${position ? POSITIONS[position] : 'without a position'}.`);
+    return res.redirect(back);
+  }
+  await db.query('UPDATE team_rosters SET position = $1, updated_at = now() WHERE id = $2', [position, spot.id]);
+  await audit(req.user.id, 'position_changed', 'player', spot.player_id, { team: team.name, team_id: team.id, from: spot.position || null, to: position });
+  req.flash('success', `${who}: position set to ${position ? POSITIONS[position] : 'none'} on ${team.name}.${position === 'G' ? " Goalies don't count toward the team's points." : ''}`);
+  res.redirect(back);
+});
+
 module.exports = router;
 module.exports.canManage = canManage;
+module.exports.canSetPositions = canSetPositions;

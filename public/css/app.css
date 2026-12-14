@@ -841,3 +841,10 @@ html { scroll-padding-top: 1rem; }
   .cap-result { flex: 1 1 100%; padding: 0; }
   .cap-result::before { content: "= "; color: var(--muted); }
 }
+.pos-form { display: inline-flex; align-items: center; gap: .3rem; margin: 0; flex: 0 0 auto; }
+.pos-form select { width: auto; min-width: 0; padding: .3rem 1.6rem .3rem .5rem; font-size: .85rem; }
+@media (max-width: 480px) {
+  .player-row.has-pos { flex-wrap: wrap; row-gap: .35rem; }
+  .player-row.has-pos .player-link { flex: 1 1 100%; }
+  .player-row.has-pos .pos-form { margin-left: auto; }
+}

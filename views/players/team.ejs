@@ -63,21 +63,21 @@
       </details>
     <% } %>
   <% } %>
-  <% if (currentUser.role === 'admin') { %><p class="small muted">Set the league's rules on <a href="/reports/leagues/<%= team.division ? encodeURIComponent(team.division) : '_none' %>">its Teams page</a>. Mark goalies by setting the player's position to Goalie.</p><% } %>
+  <% if (currentUser.role === 'admin') { %><p class="small muted">Set the league's rules on <a href="/reports/leagues/<%= team.division ? encodeURIComponent(team.division) : '_none' %>">its Teams page</a>. Mark goalies with the position dropdown on each player.</p><% } %>
 </section>
 
 <% const regulars = players.filter(function (p) { return !p.team_is_sub; }); const subs = players.filter(function (p) { return p.team_is_sub && !p.added_by; }); const added = players.filter(function (p) { return p.team_is_sub && p.added_by; }); %>
 <% if (!players.length) { %><div class="card center"><p>No players on this team yet.</p></div><% } %>
 <ul class="player-list">
   <% regulars.forEach(function (p) { %>
-    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null, goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>
+    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, positionAction: canSetPositions ? `/teams/${team.id}/roster/${p.id}/position` : null, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null, goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>
   <% }) %>
 </ul>
 <% if (subs.length) { %>
   <h2 class="section-title">Subs</h2>
   <ul class="player-list">
     <% subs.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true, position: p.team_position, positionAction: canSetPositions ? `/teams/${team.id}/roster/${p.id}/position` : null, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
     <% }) %>
   </ul>
 <% } %>
@@ -86,12 +86,15 @@
   <p class="small muted">Not on the roster, or not wearing their rostered number. These don't count toward the team Score.</p>
   <ul class="player-list">
     <% added.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, positionAction: canSetPositions ? `/teams/${team.id}/roster/${p.id}/position` : null, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
     <% }) %>
   </ul>
 <% } %>
 <% if (canManageRoster && players.length) { %>
   <p class="small muted">Captain tools: use <strong>Edit</strong> next to a player to change their name or number on <%= team.name %>.</p>
+<% } %>
+<% if (canSetPositions && players.length) { %>
+  <p class="small muted">Set each player's position with the dropdown: F Forward, D Defense, G Goalie. Goalies don't count toward the team's points, average or rules.</p>
 <% } %>
 
 <% if (currentUser.canRate || captains.length) { %>

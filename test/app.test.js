@@ -1649,3 +1649,55 @@ test('team rules: points cap per player, highest rating, players over a threshol
   const t2 = rb2.teams.find((x) => x.id === team.id);
   assert.deepStrictEqual([t2.cap, t2.size, t2.per], [45, 15, 3]);
 });
+
+test('positions: admins, raters and the team captain set F / D / G on the roster page; goalies stop counting', async () => {
+  await h.createUser({ email: 'pos-admin@test.com', name: 'Pos Admin', role: 'admin' });
+  await h.createUser({ email: 'pos-rater@test.com', name: 'Pos Rater', role: 'rater' });
+  await h.createUser({ email: 'pos-player@test.com', name: 'Pos Player', role: 'player' });
+  const admin = await h.login(app, 'pos-admin@test.com');
+  for (const [first, team, n] of [['Pia', 'Pos A', '1'], ['Quin', 'Pos A', '31'], ['Ray', 'Pos B', '2']]) {
+    await h.post(admin, '/admin/players', { first_name: first, last_name: 'Pos', team, division: 'D3', jersey_number: n }, '/admin/players/new');
+  }
+  const id = async (f) => (await h.db.one(`SELECT id FROM players WHERE first_name = $1 AND last_name = 'Pos'`, [f])).id;
+  const [pia, quin, ray] = [await id('Pia'), await id('Quin'), await id('Ray')];
+  for (const p of [pia, quin]) await h.post(admin, `/players/${p}/rate`, fullRating({ [S]: 'D1:M' }));
+  const teamA = await h.db.one(`SELECT id FROM teams WHERE name = 'Pos A'`);
+  const teamB = await h.db.one(`SELECT id FROM teams WHERE name = 'Pos B'`);
+  const cap = await h.createUser({ email: 'pos-cap@test.com', name: 'Pos Cap', role: 'captain' });
+  await h.db.query('UPDATE users SET captain_team_id = $1 WHERE id = $2', [teamA.id, cap.id]);
+  const rater = await h.login(app, 'pos-rater@test.com');
+  const captain = await h.login(app, 'pos-cap@test.com');
+  const player = await h.login(app, 'pos-player@test.com');
+  const posOf = async (pid, tid) => (await h.db.one(
+    'SELECT tr.position FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND tr.team_id = $2', [pid, tid])).position;
+
+  // The dropdown shows for admins, raters and the captain; not for players
+  const url = (tid, pid) => `/teams/${tid}/roster/${pid}/position`;
+  for (const agent of [admin, rater, captain]) assert.match((await agent.get(`/teams/${teamA.id}`)).text, new RegExp(`action="${url(teamA.id, quin)}"`));
+  assert.doesNotMatch((await player.get(`/teams/${teamA.id}`)).text, /class="pos-form"/);
+  assert.match((await admin.get(`/teams/${teamA.id}`)).text, /<option value="G" >G · Goalie<\/option>/);
+
+  // Score is 10 with two D1 Mediums; the captain marks Quin a goalie → 5
+  assert.match((await admin.get(`/teams/${teamA.id}`)).text, /Score<\/span> <strong>10\.00/);
+  const r = await h.post(captain, url(teamA.id, quin), { position: 'G' }, `/teams/${teamA.id}`);
+  assert.strictEqual(r.headers.location, `/teams/${teamA.id}#player-${quin}`);
+  assert.strictEqual(await posOf(quin, teamA.id), 'G');
+  const page = (await admin.get(`/teams/${teamA.id}`)).text;
+  assert.match(page, /Score<\/span> <strong>5\.00/);
+  assert.match(page, /<option value="G" selected>G · Goalie<\/option>/);
+  assert.ok(await h.db.one(`SELECT 1 AS ok FROM audit_log WHERE action = 'position_changed' AND entity_id = $1 AND details->>'to' = 'G'`, [quin]));
+
+  // Raters and admins too; blank clears; bad values are refused
+  await h.post(rater, url(teamA.id, pia), { position: 'd' }, `/teams/${teamA.id}`);
+  assert.strictEqual(await posOf(pia, teamA.id), 'D');
+  await h.post(admin, url(teamA.id, pia), { position: 'X' }, `/teams/${teamA.id}`);
+  assert.strictEqual(await posOf(pia, teamA.id), 'D');
+  await h.post(admin, url(teamA.id, pia), { position: '' }, `/teams/${teamA.id}`);
+  assert.strictEqual(await posOf(pia, teamA.id), null);
+
+  // The captain can't change another team; players can't change any; the player must be on the team
+  assert.strictEqual((await h.post(captain, url(teamB.id, ray), { position: 'G' }, `/teams/${teamB.id}`)).status, 403);
+  assert.strictEqual((await h.post(player, url(teamA.id, pia), { position: 'G' }, `/teams/${teamA.id}`)).status, 403);
+  await h.post(admin, url(teamA.id, ray), { position: 'G' }, `/teams/${teamA.id}`);
+  assert.strictEqual(await posOf(ray, teamB.id), null);
+});
