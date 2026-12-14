@@ -823,8 +823,11 @@ html { scroll-padding-top: 1rem; }
 .rules-form { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-end; }
 .rules-form label { flex: 0 1 13rem; min-width: 0; }
 .rules-form input { max-width: 100%; }
-.rules-pair { display: flex; align-items: center; gap: .4rem; }
-.rules-pair input { width: 5.5rem; }
+.rules-form label.rules-pair-label { flex: 0 0 auto; }
+.rules-pair { display: flex; align-items: center; gap: .5rem; }
+.rules-pair input { width: 5.5rem; flex: 0 0 5.5rem; }
+.rules-pair > span { white-space: nowrap; font-weight: 500; }
+.rules-form > div { margin-bottom: .85rem; }
 .export-table tr.export-out td { color: var(--err-text); }
 .export-table tr.export-flag td:nth-child(3) { color: var(--danger); font-weight: 600; }
 .cap-calc { flex: 1 1 100%; border: 1px solid var(--border); border-radius: 10px; padding: .4rem .9rem .7rem; margin: 0; min-width: 0; }
