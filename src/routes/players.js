@@ -305,7 +305,7 @@ router.get('/players', requireAuth, async (req, res) => {
   if (filters.sort === 'rating') {
     players.sort((a, b) => (summaries.get(b.id).avgOverall ?? -1) - (summaries.get(a.id).avgOverall ?? -1));
   }
-  res.render('players/index', { title: 'Players', players, summaries, mine, filters, teams: await roster.seasonTeams(req.season.id) });
+  res.render('players/index', { title: 'Players', players, summaries, mine, filters, teams: await roster.seasonTeams(req.season.id), seasonExceptions: await TS.exceptionsFor(req.season.id) });
 });
 
 router.get('/players/:id', requireAuth, async (req, res) => {
@@ -339,6 +339,7 @@ router.get('/players/:id', requireAuth, async (req, res) => {
     mySuggestion: req.user.isPlayer && req.season
       ? await db.one(`SELECT * FROM rating_suggestions WHERE season_id = $1 AND player_id = $2 AND user_id = $3 ORDER BY id DESC LIMIT 1`, [req.season.id, base.id, req.user.id])
       : null,
+    playerExceptions: new Map((await db.many('SELECT team_id, reason FROM team_exceptions WHERE player_id = $1', [base.id])).map((e) => [e.team_id, e])),
     assignedByName: entry && entry.points_override_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [entry.points_override_by])) || {}).name : null,
     addedByName: base.added_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [base.added_by])) || {}).name : null,
     // Admins can match a rater-added player to the rostered player they really are.
@@ -485,6 +486,7 @@ router.get('/reports/teams', requireAuth, async (req, res) => {
       team,
       players,
       summaries,
+      showControls: req.user.canRate || require('./captains').canManage(req.user, team),
       ...(await teamCheck(team, players, summaries)),
       leagueHref: `/reports/leagues/${leagueKey(team.division)}`,
     });

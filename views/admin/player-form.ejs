@@ -1,11 +1,12 @@
 <%- include('../partials/head') %>
 <% const isNew = !player.id; %>
-<p class="crumbs"><a href="<%= isNew ? '/admin/players' : `/players/${player.id}` %>">← Back</a></p>
+<p class="crumbs"><a href="<%= locals.back || (isNew ? '/admin/players' : `/players/${player.id}`) %>">← Back</a></p>
 <section class="card narrow-wide">
   <h1><%= isNew ? 'Add player' : 'Edit player' %></h1>
   <%- include('../partials/errors') %>
   <form method="post" action="<%= isNew ? '/admin/players' : `/admin/players/${player.id}` %>" class="stack">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (locals.back) { %><input type="hidden" name="back" value="<%= back %>"><% } %>
     <h2>Player</h2>
     <div class="grid-2">
       <label>First name <input name="first_name" value="<%= player.first_name || '' %>" required maxlength="100" autofocus></label>

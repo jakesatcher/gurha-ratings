@@ -11,7 +11,8 @@
       <p class="muted"><%= [posName[player.position], ageOf(player) ? `Age ${ageOf(player)}` : null].filter(Boolean).join(' · ') %></p>
       <% if (player.memberships && player.memberships.length) { %>
         <ul class="team-chips"><% player.memberships.forEach(function (m) { %>
-          <li><%= m.team || 'No team' %><%= m.division ? ` · ${m.division}` : '' %><%= m.jersey_number ? ` · #${m.jersey_number}` : '' %><% if (m.is_sub) { %> <span class="tag">Sub</span><% } %></li>
+          <li><span><%= m.team || 'No team' %><%= m.division ? ` · ${m.division}` : '' %><%= m.jersey_number ? ` · #${m.jersey_number}` : '' %><% if (m.is_sub) { %> <span class="tag">Sub</span><% } %><% if (m.position === 'G') { %> <span class="tag tag-goalie">Goalie</span><% } %><% if (playerExceptions.has(m.team_id) && !spotAccess(m.team_id, player.id).canEx) { %> <span class="tag tag-approved" title="<%= playerExceptions.get(m.team_id).reason %>">Exception</span><% } %></span>
+            <% if (m.team_id) { const sp = spotFor(m.team_id, player, { position: m.position, isSub: m.is_sub, exception: playerExceptions.get(m.team_id), back: `/players/${player.id}` }); if (isAdmin) sp.editHref = null; if (sp.canPos || sp.canEx || sp.editHref) { %><%- include('../partials/spot-controls', sp) %><% } } %></li>
         <% }) %></ul>
       <% } %>
     </div>

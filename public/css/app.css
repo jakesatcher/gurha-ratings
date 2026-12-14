@@ -848,3 +848,28 @@ html { scroll-padding-top: 1rem; }
   .player-row.has-pos .player-link { flex: 1 1 100%; }
   .player-row.has-pos .pos-form { margin-left: auto; }
 }
+
+/* Quick controls on a player's team spot: position, exception, edit */
+.spot-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.spot-label { color: var(--muted); max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-box { position: relative; }
+.ex-box > summary { list-style: none; }
+.ex-box > summary::-webkit-details-marker { display: none; }
+.ex-pop { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 20; display: flex; gap: .35rem; padding: .5rem; width: min(22rem, 80vw);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 20px rgba(15, 23, 42, .18); }
+.ex-pop input { flex: 1 1 auto; min-width: 0; }
+.ex-on { color: var(--ok-text); background: var(--ok-bg); border-color: transparent; }
+.ex-form { margin: 0; }
+.report-controls { white-space: nowrap; }
+.team-chips li { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.team-chips li:has(.spot-controls) { border-radius: 10px; padding: .25rem .5rem; }
+.team-avg { flex-wrap: wrap; max-width: 100%; }
+.print-only { display: none; }
+@media print { th.print-only, td.print-only { display: table-cell !important; } }
+.ctl-narrow { display: none; margin-top: .35rem; }
+@media (max-width: 760px) {
+  .ctl-wide { display: none; }
+  .ctl-narrow { display: block; }
+  .ctl-narrow .ex-pop { left: 0; right: auto; }
+}
+.ctl-wide .spot-controls { flex-wrap: nowrap; }

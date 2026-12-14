@@ -31,6 +31,7 @@ router.use(require('./admin-raters'));
 router.use(require('./admin-feedback'));
 
 const id = (req) => Number(req.params.id) || 0;
+const { safeBack } = require('../lib/back');
 
 // Most admin pages work on the season selected in the season bar.
 function needSeason(req, res) {
@@ -352,6 +353,7 @@ router.get('/players/:id/edit', async (req, res) => {
     return res.redirect(`/admin/players/${player.id}/edit`);
   }
   const entry = await roster.seasonPlayer(req.season.id, player.id);
+  res.locals.back = safeBack(req.query.back);
   await renderPlayerForm(req, res, { player, entry: entry ? { ...entry, on_roster: true } : { on_roster: false, memberships: [] } });
 });
 
@@ -382,6 +384,7 @@ router.post('/players/:id', async (req, res) => {
   if (looseAdd && !e.on_roster) errors.push(`Tick "On the ${req.season.name} roster" to give this player a number.`);
   if (e.add.team && !e.on_roster) errors.push(`Tick "On the ${req.season.name} roster" to add this player to a team.`);
   if (errors.length) {
+    res.locals.back = safeBack(req.body.back);
     return renderPlayerForm(req, res, {
       player: { ...existing, ...p },
       entry: before ? { ...before, on_roster: e.on_roster } : { on_roster: e.on_roster, memberships: [] },
@@ -410,7 +413,7 @@ router.post('/players/:id', async (req, res) => {
   if (spotText(before) !== spotText(after)) changes.push(`${req.season.name} roster: ${spotText(before)} → ${spotText(after)}`);
   await audit(req.user.id, 'player_updated', 'player', existing.id, { season_id: req.season.id, changes });
   req.flash(changes.length ? 'success' : 'info', changes.length ? `Saved: ${changes.join('; ')}.` : 'No changes to save.');
-  res.redirect(`/players/${existing.id}`);
+  res.redirect(safeBack(req.body.back) || `/players/${existing.id}`);
 });
 
 router.post('/players/:id/delete', async (req, res) => {
@@ -493,7 +496,7 @@ router.post('/league-rules', async (req, res) => {
 router.post('/teams/:id/exceptions', async (req, res) => {
   const team = await db.one('SELECT * FROM teams WHERE id = $1', [id(req)]);
   if (!team) return res.redirect('/reports/teams');
-  const back = `/teams/${team.id}#compliance`;
+  const back = safeBack(req.body.back) || `/teams/${team.id}#compliance`;
   const playerId = Number(req.body.player_id) || 0;
   const onTeam = await db.one(
     `SELECT p.id, p.first_name, p.last_name FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id

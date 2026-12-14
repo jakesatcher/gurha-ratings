@@ -472,7 +472,7 @@ test('captains: assigned by a rater, add and edit names and numbers on their own
   const captain = await h.login(app, 'cap@test.com');
   const teamPage = (await captain.get(`/teams/${team.id}`)).text;
   assert.match(teamPage, new RegExp(`href="/teams/${team.id}/roster/new"`));
-  assert.match(teamPage, new RegExp(`href="/teams/${team.id}/roster/${rick.id}/edit">Edit`));
+  assert.match(teamPage, new RegExp(`href="/teams/${team.id}/roster/${rick.id}/edit\\?back=[^"]*">Edit`));
   assert.doesNotMatch(teamPage, /\/rate"/, 'captains still cannot rate');
   const add = await h.post(captain, `/teams/${team.id}/roster`, { first_name: 'Nina', last_name: 'Newbie', jersey_number: '#23' }, `/teams/${team.id}/roster/new`);
   assert.strictEqual(add.status, 302);
@@ -1700,4 +1700,56 @@ test('positions: admins, raters and the team captain set F / D / G on the roster
   assert.strictEqual((await h.post(player, url(teamA.id, pia), { position: 'G' }, `/teams/${teamA.id}`)).status, 403);
   await h.post(admin, url(teamA.id, ray), { position: 'G' }, `/teams/${teamA.id}`);
   assert.strictEqual(await posOf(ray, teamB.id), null);
+});
+
+test('quick controls: position, exception and Edit on the team summary, player page and search, returning to the same page', async () => {
+  const { safeBack } = require('../src/lib/back');
+  assert.deepStrictEqual(['/reports/teams?team=1#player-2', '//evil.com', 'https://evil.com', '/a b', ''].map(safeBack), ['/reports/teams?team=1#player-2', null, null, null, null]);
+  await h.createUser({ email: 'qc-admin@test.com', name: 'Qc Admin', role: 'admin' });
+  await h.createUser({ email: 'qc-rater@test.com', name: 'Qc Rater', role: 'rater' });
+  await h.createUser({ email: 'qc-player@test.com', name: 'Qc Player', role: 'player' });
+  const admin = await h.login(app, 'qc-admin@test.com');
+  const rater = await h.login(app, 'qc-rater@test.com');
+  const player = await h.login(app, 'qc-player@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Quick', last_name: 'Control', team: 'Quick FC', division: 'D3', jersey_number: '8' }, '/admin/players/new');
+  const p = await h.db.one(`SELECT id FROM players WHERE last_name = 'Control'`);
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Quick FC'`);
+  const report = `/reports/teams?team=${team.id}`;
+  const back = `${report}#player-${p.id}`;
+
+  // Team summary: admins get position, exception and Edit; raters position only; players nothing
+  let page = (await admin.get(report)).text;
+  assert.match(page, new RegExp(`action="/teams/${team.id}/roster/${p.id}/position"`));
+  assert.match(page, new RegExp(`action="/admin/teams/${team.id}/exceptions"`));
+  assert.match(page, new RegExp(`href="/admin/players/${p.id}/edit\\?back=${encodeURIComponent(back).replace(/[.?]/g, '\\$&')}">Edit`));
+  const rPage = (await rater.get(report)).text;
+  assert.match(rPage, /class="pos-form"/);
+  assert.doesNotMatch(rPage, /exceptions"/);
+  assert.doesNotMatch((await player.get(report)).text, /class="pos-form"|exceptions"|\/edit/);
+
+  // Changing the position or adding an exception from the summary returns to the summary
+  const pos = await h.post(admin, `/teams/${team.id}/roster/${p.id}/position`, { position: 'D', back }, report);
+  assert.strictEqual(pos.headers.location, back);
+  const ex = await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'add', player_id: p.id, reason: 'Board approved', back }, report);
+  assert.strictEqual(ex.headers.location, back);
+  page = (await admin.get(report)).text;
+  assert.match(page, /<option value="D" selected>D · Defense<\/option>/);
+  assert.match(page, /✓ Exception/);
+  const off = await h.post(admin, `/teams/${team.id}/roster/${p.id}/position`, { position: 'F', back: '//evil.com' }, report);
+  assert.strictEqual(off.headers.location, `/teams/${team.id}#player-${p.id}`, 'off-site return addresses are ignored');
+
+  // Edit from the summary comes back to it
+  const form = await admin.get(`/admin/players/${p.id}/edit?back=${encodeURIComponent(back)}`);
+  assert.match(form.text, new RegExp(`name="back" value="${back.replace(/[.?]/g, '\\$&')}"`));
+  const saved = await h.post(admin, `/admin/players/${p.id}`, { first_name: 'Quick', last_name: 'Control', on_roster: 'on', active: 'on', back }, `/admin/players/${p.id}/edit`);
+  assert.strictEqual(saved.headers.location, back);
+
+  // Player page and search list carry the same controls
+  const show = (await admin.get(`/players/${p.id}`)).text;
+  assert.match(show, new RegExp(`action="/teams/${team.id}/roster/${p.id}/position"`));
+  assert.match(show, /✓ Exception/);
+  assert.match((await player.get(`/players/${p.id}`)).text, /tag-approved" title="Board approved">Exception/);
+  const search = (await admin.get('/players?q=control')).text;
+  assert.match(search, new RegExp(`action="/teams/${team.id}/roster/${p.id}/position"`));
+  assert.match(search, new RegExp(`href="/admin/players/${p.id}/edit\\?back=`));
 });

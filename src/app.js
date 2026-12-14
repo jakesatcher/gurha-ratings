@@ -116,6 +116,25 @@ function createApp() {
     res.locals.currentUser = null;
     res.locals.csrfToken = '';
     res.locals.flash = [];
+    // What the signed-in user may do with a player's spot on a team, wherever the player is listed:
+    // change the position (admins, raters, the team's captain), set exceptions (admins), and edit.
+    res.locals.spotAccess = (teamId, playerId, back) => {
+      const u = res.locals.currentUser;
+      if (!u || !teamId) return { canPos: false, canEx: false, editHref: null };
+      const admin = u.role === 'admin';
+      const captain = Boolean(u.isCaptain && u.captain_team_id === teamId);
+      const q = back ? `?back=${encodeURIComponent(back)}` : '';
+      return {
+        canPos: admin || Boolean(u.canRate) || captain,
+        canEx: admin,
+        editHref: admin ? `/admin/players/${playerId}/edit${q}` : captain ? `/teams/${teamId}/roster/${playerId}/edit${q}` : null,
+      };
+    };
+    // Locals for the spot-controls partial.
+    res.locals.spotFor = (teamId, p, { position = null, isSub = false, exception = null, back, label = null } = {}) => ({
+      ...res.locals.spotAccess(teamId, p.id, back), teamId, p, position: position || null, isSub: Boolean(isSub),
+      exception: exception || null, back: back || res.locals.url, label,
+    });
     res.locals.fmt = (n, d = 2) => (n === null || n === undefined ? '—' : Number(n).toFixed(d));
     // Age from date of birth when known, otherwise the manually entered age.
     res.locals.ageOf = (p) => {

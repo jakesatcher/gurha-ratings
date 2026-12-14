@@ -1,0 +1,38 @@
+<%# Quick controls for one player's spot on one team, shown wherever the player is listed.
+    Locals: teamId, p (player: id, first_name, last_name), position ('F'|'D'|'G'|null), isSub,
+            canPos (may change the position), canEx (admin: may set exceptions), exception ({ reason } or null),
+            editHref (or null), back (URL to return to), label (optional team name, for the player page). %>
+<% const posNames = { F: 'Forward', D: 'Defense', G: 'Goalie' }; const who = `${p.first_name} ${p.last_name}`;
+   const exEligible = !locals.isSub && position !== 'G'; %>
+<span class="spot-controls">
+  <% if (locals.label) { %><span class="spot-label small"><%= label %></span><% } %>
+  <% if (locals.canPos) { %>
+    <form method="post" action="/teams/<%= teamId %>/roster/<%= p.id %>/position" class="pos-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="back" value="<%= back %>">
+      <select name="position" data-autosubmit aria-label="Position for <%= who %><%= locals.label ? ` on ${label}` : '' %>" title="Position">
+        <option value="" <%= !position ? 'selected' : '' %>>—</option>
+        <% Object.keys(posNames).forEach(function (k) { %><option value="<%= k %>" <%= position === k ? 'selected' : '' %>><%= k %> · <%= posNames[k] %></option><% }) %>
+      </select>
+      <noscript><button class="btn btn-small" type="submit">Save</button></noscript>
+    </form>
+  <% } else if (position && locals.label) { %><span class="small muted"><%= posNames[position] %></span><% } %>
+  <% if (locals.canEx && locals.exception) { %>
+    <form method="post" action="/admin/teams/<%= teamId %>/exceptions" class="inline ex-form" data-confirm="Remove <%= who %>'s exception?">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="back" value="<%= back %>">
+      <input type="hidden" name="action" value="remove"><input type="hidden" name="player_id" value="<%= p.id %>">
+      <button class="btn btn-small ex-on" type="submit" title="Exception: <%= exception.reason %> (click to remove)">✓ Exception</button>
+    </form>
+  <% } else if (locals.canEx && exEligible) { %>
+    <details class="ex-box">
+      <summary class="btn btn-small" title="Exempt <%= who %> from the league's rating rules">Exception</summary>
+      <form method="post" action="/admin/teams/<%= teamId %>/exceptions" class="ex-pop">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="back" value="<%= back %>">
+        <input type="hidden" name="action" value="add"><input type="hidden" name="player_id" value="<%= p.id %>">
+        <input name="reason" maxlength="500" required minlength="3" placeholder="Reason, e.g. Board approved 12/1" aria-label="Reason for <%= who %>'s exception">
+        <button class="btn btn-small btn-primary" type="submit">Save</button>
+      </form>
+    </details>
+  <% } %>
+  <% if (locals.editHref) { %><a class="btn btn-small" href="<%= editHref %>">Edit</a><% } %>
+</span>

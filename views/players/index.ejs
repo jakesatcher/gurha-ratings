@@ -45,7 +45,7 @@
 <% } else { %>
   <ul class="player-list">
     <% players.forEach(function (p, i) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id) }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), spot: p.team_id ? spotFor(p.team_id, p, { position: p.position, isSub: p.is_sub, exception: seasonExceptions(p.team_id).get(p.id), back: `${url.split('#')[0]}#player-${p.id}`, label: p.team }) : undefined }) %>
       <% if (i === 7) { %><li class="feed-ad"><%- include('../partials/ad', { slot: 'feed' }) %></li><% } %>
     <% }) %>
   </ul>

@@ -39,6 +39,8 @@ Every team is checked against them: the team page, team summary and league cards
 
 **Positions**: each player on a team page has a position dropdown (F Forward, D Defense, G Goalie, or blank), editable by admins, raters and that team's captain (`POST /teams/:id/roster/:pid/position`; it saves when changed, and every change is audited as `position_changed`). The position is per team spot, so a player can be a goalie on one team and a forward on another. Players see the position as text. The admin player form and the import still set positions too.
 
+**Quick controls everywhere a player is listed** — the team page, the team summary (`/reports/teams?team=…`), the player page (one set per team the player is on) and the player search list: a position dropdown (admins, raters, the team's captain), an **Exception** button (admins; asks for a reason, shows *✓ Exception* once set, click to remove) and an **Edit** button (admins: the full player form; captains: their roster edit). Each one returns to the page and row you were on (a `back` address, accepted only when it's a path on this site). On narrow screens the team summary shows the controls under each player's name.
+
 **Goalies** (position G on the team's roster spot) are tagged *Goalie* and left out of the team's points total, average per player and the rules.
 
 ### Roster builder

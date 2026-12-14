@@ -10,6 +10,7 @@ const emails = require('../lib/emails');
 const { audit } = require('../lib/audit');
 const { nameKey } = require('../lib/identity');
 const { requireAuth, requireRater } = require('../middleware/auth');
+const { safeBack } = require('../lib/back');
 
 const router = express.Router();
 const teamId = (req) => Number(req.params.id) || 0;
@@ -132,7 +133,7 @@ router.get('/teams/:id/roster/:pid/edit', requireAuth, async (req, res) => {
   const player = await teamSpot(team, playerId(req));
   if (!player) return res.status(404).render('error', { title: 'Not found', message: `That player isn't on ${team.name}.` });
   res.render('players/roster-player', {
-    title: `Edit ${player.first_name} ${player.last_name}`, team, player, errors: [],
+    title: `Edit ${player.first_name} ${player.last_name}`, team, player, errors: [], back: safeBack(req.query.back),
     values: { first_name: player.first_name, last_name: player.last_name, jersey_number: player.team_jersey || '' },
   });
 });
@@ -143,7 +144,7 @@ router.post('/teams/:id/roster/:pid', requireAuth, async (req, res) => {
   const player = await teamSpot(team, playerId(req));
   if (!player) return res.status(404).render('error', { title: 'Not found', message: `That player isn't on ${team.name}.` });
   const { v, errors } = rosterInput(req.body);
-  if (errors.length) return res.status(422).render('players/roster-player', { title: `Edit ${player.first_name} ${player.last_name}`, team, player, values: v, errors });
+  if (errors.length) return res.status(422).render('players/roster-player', { title: `Edit ${player.first_name} ${player.last_name}`, team, player, values: v, errors, back: safeBack(req.body.back) });
   const changes = [];
   if (player.first_name !== v.first_name || player.last_name !== v.last_name) changes.push(`name ${player.first_name} ${player.last_name} → ${v.first_name} ${v.last_name}`);
   if ((player.team_jersey || '') !== v.jersey_number) changes.push(`number ${player.team_jersey ? `#${player.team_jersey}` : 'none'} → ${v.jersey_number ? `#${v.jersey_number}` : 'none'}`);
@@ -155,7 +156,7 @@ router.post('/teams/:id/roster/:pid', requireAuth, async (req, res) => {
     });
   }
   req.flash(changes.length ? 'success' : 'info', changes.length ? `Saved: ${changes.join('; ')}.` : 'No changes to save.');
-  res.redirect(`/teams/${team.id}#player-${player.id}`);
+  res.redirect(safeBack(req.body.back) || `/teams/${team.id}#player-${player.id}`);
 });
 
 // ---------- Positions (admins, raters, the team's captain) ----------
@@ -168,7 +169,7 @@ router.post('/teams/:id/roster/:pid/position', requireAuth, async (req, res) => 
   if (!canSetPositions(req.user, team)) {
     return res.status(403).render('error', { title: 'Not allowed', message: `Only admins, raters and ${team.name}'s captain can change positions.` });
   }
-  const back = `/teams/${team.id}#player-${playerId(req)}`;
+  const back = safeBack(req.body.back) || `/teams/${team.id}#player-${playerId(req)}`;
   const raw = String(req.body.position || '').trim().toUpperCase();
   if (raw && !POSITIONS[raw]) {
     req.flash('error', 'Choose F (Forward), D (Defense) or G (Goalie).');
@@ -183,7 +184,7 @@ router.post('/teams/:id/roster/:pid/position', requireAuth, async (req, res) => 
   );
   if (!spot) {
     req.flash('error', `That player isn't on ${team.name}.`);
-    return res.redirect(`/teams/${team.id}`);
+    return res.redirect(back);
   }
   const position = raw || null;
   const who = `${spot.first_name} ${spot.last_name}`;

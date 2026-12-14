@@ -6,6 +6,7 @@
   <%- include('../partials/errors') %>
   <form method="post" action="<%= player ? `/teams/${team.id}/roster/${player.id}` : `/teams/${team.id}/roster` %>" class="stack">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (locals.back) { %><input type="hidden" name="back" value="<%= back %>"><% } %>
     <div class="grid-2">
       <label>First name <input name="first_name" maxlength="100" required value="<%= values.first_name || '' %>" autocomplete="off"></label>
       <label>Last name <input name="last_name" maxlength="100" required value="<%= values.last_name || '' %>" autocomplete="off"></label>
@@ -13,7 +14,7 @@
     </div>
     <div class="actions">
       <button class="btn btn-primary" type="submit"><%= player ? 'Save' : 'Add player' %></button>
-      <a class="btn" href="/teams/<%= team.id %>">Cancel</a>
+      <a class="btn" href="<%= locals.back || `/teams/${team.id}` %>">Cancel</a>
     </div>
   </form>
 </section>
