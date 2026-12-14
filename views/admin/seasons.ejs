@@ -3,6 +3,7 @@
 <%- include('_nav') %>
 <p class="muted">Each season has its own teams, rosters and ratings. Players carry over between seasons, so you can compare how they change. The <strong>current</strong> season is what everyone sees by default. When a season is over, start the next one below (bringing in its rosters and ratings), make it current, and archive the old one.</p>
 
+<p><a class="btn btn-small" href="/admin/seasons/compare">Compare rosters between seasons</a></p>
 <% const liveSeasons = seasonsList.filter(function (s) { return !s.archived_at; });
    const archivedSeasons = seasonsList.filter(function (s) { return s.archived_at; }); %>
 <div class="season-list">

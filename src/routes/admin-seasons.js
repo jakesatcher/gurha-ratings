@@ -217,6 +217,93 @@ router.post('/seasons/:id/port', async (req, res) => {
   res.redirect(`/admin/seasons/${season.id}`);
 });
 
+// ---------- Compare two seasons' rosters ----------
+
+// Each player on a season's roster with their teams that season.
+async function seasonRosterMap(seasonId) {
+  const rows = await db.many(
+    `SELECT p.id, p.first_name, p.last_name, p.active, p.added_by, p.added_note,
+            coalesce((SELECT json_agg(json_build_object('team', t.name, 'division', t.division, 'jersey', tr.jersey_number, 'sub', tr.is_sub) ORDER BY tr.is_sub, t.name)
+                        FROM team_rosters tr JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id), '[]'::json) AS teams
+       FROM season_players sp JOIN players p ON p.id = sp.player_id
+      WHERE sp.season_id = $1`,
+    [seasonId]
+  );
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+const teamKey = (teams) => teams.map((t) => `${t.team.toLowerCase()}${t.sub ? ':sub' : ''}`).sort().join('|');
+const byName = (a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name);
+
+// Why a player on the older roster isn't on the newer one.
+function missingReason(p) {
+  if (p.added_by) return 'Added by a rater (placeholder, not brought over)';
+  if (!p.active) return 'Inactive (not brought over)';
+  if (!p.teams.length) return 'No team last season';
+  return 'Not on the new roster';
+}
+
+router.get('/seasons/compare', async (req, res) => {
+  const seasons = await db.many('SELECT id, name, archived_at, is_current FROM seasons ORDER BY coalesce(start_date, created_at::date) DESC, id DESC');
+  const pick = (v, fallback) => seasons.find((x) => x.id === (Number(v) || 0)) || fallback;
+  const to = pick(req.query.to, seasons.find((x) => x.is_current) || seasons[0]);
+  const from = pick(req.query.from, seasons.find((x) => to && x.id !== to.id && x.archived_at) || seasons.find((x) => to && x.id !== to.id));
+  let diff = null;
+  if (from && to && from.id !== to.id) {
+    const [a, b] = await Promise.all([seasonRosterMap(from.id), seasonRosterMap(to.id)]);
+    const toTeams = new Set((await db.many('SELECT lower(name) AS n FROM teams WHERE season_id = $1', [to.id])).map((t) => t.n));
+    const onlyFrom = [...a.values()].filter((p) => !b.has(p.id)).sort(byName).map((p) => ({
+      ...p,
+      reason: missingReason(p),
+      canAdd: p.teams.some((t) => toTeams.has(t.team.toLowerCase())),
+    }));
+    const onlyTo = [...b.values()].filter((p) => !a.has(p.id)).sort(byName);
+    const moved = [...b.values()].filter((p) => a.has(p.id) && teamKey(p.teams) !== teamKey(a.get(p.id).teams)).sort(byName)
+      .map((p) => ({ ...p, before: a.get(p.id).teams }));
+    diff = { onlyFrom, onlyTo, moved, fromCount: a.size, toCount: b.size, same: [...b.keys()].filter((k) => a.has(k)).length };
+  }
+  res.render('admin/season-compare', { title: 'Compare rosters', allSeasons: seasons, from, to, diff });
+});
+
+// Add players from the older season to the newer one, on the team with the same name.
+router.post('/seasons/compare/add', async (req, res) => {
+  const from = await db.one('SELECT * FROM seasons WHERE id = $1', [Number(req.body.from) || 0]);
+  const to = await db.one('SELECT * FROM seasons WHERE id = $1', [Number(req.body.to) || 0]);
+  if (!from || !to || from.id === to.id) return res.redirect('/admin/seasons/compare');
+  const back = `/admin/seasons/compare?from=${from.id}&to=${to.id}`;
+  if (to.archived_at) {
+    req.flash('error', `${to.name} is archived. Unarchive it first.`);
+    return res.redirect(back);
+  }
+  const ids = [].concat(req.body.player_ids || []).map(Number).filter(Boolean).slice(0, 500);
+  if (!ids.length) {
+    req.flash('error', 'Tick the players to add.');
+    return res.redirect(back);
+  }
+  const added = await db.tx(async (c) => {
+    const { rows: spots } = await c.query(
+      `SELECT sp.player_id, tr.jersey_number, tr.position, tr.is_sub, nt.id AS new_team_id
+         FROM season_players sp
+         JOIN team_rosters tr ON tr.season_player_id = sp.id
+         JOIN teams ot ON ot.id = tr.team_id
+         JOIN teams nt ON nt.season_id = $2 AND lower(nt.name) = lower(ot.name)
+        WHERE sp.season_id = $1 AND sp.player_id = ANY($3::int[])`,
+      [from.id, to.id, ids]
+    );
+    const done = new Set();
+    for (const s of spots) {
+      const spId = await roster.ensureSeasonPlayer(c, to.id, s.player_id, 'copy');
+      await roster.upsertMembership(c, spId, { team_id: s.new_team_id, jersey_number: s.jersey_number, position: s.position, is_sub: s.is_sub, source: 'copy' });
+      done.add(s.player_id);
+    }
+    await audit(req.user.id, 'season_players_added_from_compare', 'season', to.id, { from: from.id, players: [...done] }, c);
+    return done.size;
+  });
+  const skipped = ids.length - added;
+  req.flash(added ? 'success' : 'error', `${added} player${added === 1 ? '' : 's'} added to ${to.name}${skipped ? `; ${skipped} skipped (their team isn't in ${to.name})` : ''}. Their ratings carry over.`);
+  res.redirect(back);
+});
+
 // ---------- Archive ----------
 
 async function archive(client, seasonId, userId) {

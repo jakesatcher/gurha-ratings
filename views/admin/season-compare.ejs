@@ -1,0 +1,69 @@
+<%- include('../partials/head') %>
+<p class="crumbs"><a href="/admin/seasons">← Seasons</a></p>
+<h1>Compare rosters</h1>
+<%  const teamsText = function (teams) { return teams.length ? teams.map(function (t) { return t.team + (t.jersey ? ' #' + t.jersey : '') + (t.sub ? ' (sub)' : ''); }).join(', ') : 'No team'; }; %>
+<form method="get" action="/admin/seasons/compare" class="inline-form card compare-pick">
+  <label>From <select name="from"><% allSeasons.forEach(function (s) { %><option value="<%= s.id %>"<%= from && from.id === s.id ? ' selected' : '' %>><%= s.name %><%= s.archived_at ? ' (archived)' : '' %></option><% }) %></select></label>
+  <label>To <select name="to"><% allSeasons.forEach(function (s) { %><option value="<%= s.id %>"<%= to && to.id === s.id ? ' selected' : '' %>><%= s.name %><%= s.is_current ? ' (current)' : '' %></option><% }) %></select></label>
+  <button class="btn btn-primary" type="submit">Compare</button>
+</form>
+
+<% if (!diff) { %>
+  <p class="muted">Pick two different seasons.</p>
+<% } else { %>
+  <div class="scoreboard">
+    <div><span class="sb-num"><%= diff.fromCount %></span><span class="sb-label"><%= from.name %></span></div>
+    <div><span class="sb-num"><%= diff.toCount %></span><span class="sb-label"><%= to.name %></span></div>
+    <div><span class="sb-num"><%= diff.onlyFrom.length %></span><span class="sb-label">Not carried over</span></div>
+    <div><span class="sb-num"><%= diff.onlyTo.length %></span><span class="sb-label">New</span></div>
+  </div>
+
+  <section class="card" id="missing">
+    <h2>In <%= from.name %> but not <%= to.name %> (<%= diff.onlyFrom.length %>)</h2>
+    <% if (!diff.onlyFrom.length) { %><p class="muted">Everyone carried over.</p><% } else { %>
+    <form method="post" action="/admin/seasons/compare/add">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="from" value="<%= from.id %>">
+      <input type="hidden" name="to" value="<%= to.id %>">
+      <div class="table-wrap"><table class="table compare-table">
+        <thead><tr><th class="cmp-check"><label class="check"><input type="checkbox" data-check-all="player_ids"><span class="sr-hidden">Select all</span></label></th><th>Player</th><th><%= from.name %> team</th><th>Why</th></tr></thead>
+        <tbody>
+        <% diff.onlyFrom.forEach(function (p) { %>
+          <tr>
+            <td class="cmp-check"><% if (p.canAdd) { %><input type="checkbox" name="player_ids" value="<%= p.id %>" aria-label="Add <%= p.first_name %> <%= p.last_name %>"><% } %></td>
+            <td><a href="/players/<%= p.id %>"><%= p.last_name %>, <%= p.first_name %></a><% if (p.added_note) { %><div class="small muted">“<%= p.added_note %>”</div><% } %></td>
+            <td><%= teamsText(p.teams) %></td>
+            <td class="small"><%= p.reason %><% if (!p.canAdd && p.teams.length) { %><div class="muted">Team isn't in <%= to.name %></div><% } %></td>
+          </tr>
+        <% }) %>
+        </tbody>
+      </table></div>
+      <div class="actions">
+        <button class="btn btn-primary btn-wrap" type="submit"<%= to.archived_at ? ' disabled' : '' %>>Add ticked players to <%= to.name %></button>
+        <span class="small muted">They go on the team with the same name, with their number, position and sub status. Their ratings carry over.</span>
+      </div>
+    </form>
+    <% } %>
+  </section>
+
+  <section class="card" id="new">
+    <h2>New in <%= to.name %> (<%= diff.onlyTo.length %>)</h2>
+    <% if (!diff.onlyTo.length) { %><p class="muted">No new players.</p><% } else { %>
+    <div class="table-wrap"><table class="table compare-table">
+      <thead><tr><th>Player</th><th><%= to.name %> team</th></tr></thead>
+      <tbody><% diff.onlyTo.forEach(function (p) { %><tr><td><a href="/players/<%= p.id %>"><%= p.last_name %>, <%= p.first_name %></a><% if (p.added_by) { %> <span class="tag tag-pending">Added</span><% } %></td><td><%= teamsText(p.teams) %></td></tr><% }) %></tbody>
+    </table></div>
+    <% } %>
+  </section>
+
+  <section class="card" id="moved">
+    <h2>Changed teams (<%= diff.moved.length %>)</h2>
+    <% if (!diff.moved.length) { %><p class="muted">Everyone in both seasons is on the same team<%= diff.same ? 's' : '' %>.</p><% } else { %>
+    <div class="table-wrap"><table class="table compare-table">
+      <thead><tr><th>Player</th><th><%= from.name %></th><th><%= to.name %></th></tr></thead>
+      <tbody><% diff.moved.forEach(function (p) { %><tr><td><a href="/players/<%= p.id %>"><%= p.last_name %>, <%= p.first_name %></a></td><td><%= teamsText(p.before) %></td><td><%= teamsText(p.teams) %></td></tr><% }) %></tbody>
+    </table></div>
+    <% } %>
+  </section>
+<% } %>
+<%- include('../partials/foot') %>

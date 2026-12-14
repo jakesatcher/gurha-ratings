@@ -1994,3 +1994,43 @@ test('teams: admins add teams, move them between leagues, and delete them while 
   const moNow = await h.db.many(`SELECT tr.team_id FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [mo.id, season.id]);
   assert.deepStrictEqual(moNow.map((x) => x.team_id), [fresh.id]);
 });
+
+test('compare rosters: who did not carry over and why, who is new, who changed teams; add the missing ones', async () => {
+  await h.createUser({ email: 'cmp-admin@test.com', name: 'Cmp Admin', role: 'admin' });
+  await h.createUser({ email: 'cmp-rater@test.com', name: 'Cmp Rater', role: 'rater' });
+  const admin = await h.login(app, 'cmp-admin@test.com');
+  const rater = await h.login(app, 'cmp-rater@test.com');
+  const old = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  for (const [f, l, t] of [['Stay', 'Same', 'Cmp A'], ['Swap', 'Team', 'Cmp A'], ['Iris', 'Inactive', 'Cmp A'], ['Left', 'Behind', 'Cmp B']]) {
+    await h.post(admin, '/admin/players', { first_name: f, last_name: l, team: t, division: 'D3', jersey_number: '9' }, '/admin/players/new');
+  }
+  await h.db.query(`UPDATE players SET active = false WHERE last_name = 'Inactive'`);
+  const teamA = await h.db.one(`SELECT id FROM teams WHERE name = 'Cmp A' AND season_id = $1`, [old.id]);
+  await h.post(rater, `/teams/${teamA.id}/add-player`, { name: 'Red Helmet', number: '44', note: 'Red helmet' }, `/teams/${teamA.id}/add-player`);
+  await h.post(admin, '/admin/seasons', { name: 'Cmp Next', copy_from: String(old.id), make_current: 'on', ratings_open: 'on' }, '/admin/seasons');
+  const next = await h.db.one(`SELECT id FROM seasons WHERE name = 'Cmp Next'`);
+  // In the new season: Left Behind is removed, Swap moves to Cmp B, a new player joins
+  const left = await h.db.one(`SELECT id FROM players WHERE last_name = 'Behind'`);
+  await h.db.query(`DELETE FROM season_players WHERE season_id = $1 AND player_id = $2`, [next.id, left.id]);
+  const swap = await h.db.one(`SELECT id FROM players WHERE last_name = 'Team'`);
+  const newB = await h.db.one(`SELECT id FROM teams WHERE name = 'Cmp B' AND season_id = $1`, [next.id]);
+  await h.db.query(`UPDATE team_rosters SET team_id = $1 WHERE season_player_id = (SELECT id FROM season_players WHERE season_id = $2 AND player_id = $3)`, [newB.id, next.id, swap.id]);
+  await h.post(admin, '/admin/players', { first_name: 'Fresh', last_name: 'Face', team: 'Cmp A', division: 'D3' }, '/admin/players/new');
+
+  const page = (await admin.get(`/admin/seasons/compare?from=${old.id}&to=${next.id}`)).text;
+  assert.match(page, /Compare rosters/);
+  const missing = page.slice(page.indexOf('id="missing"'), page.indexOf('id="new"'));
+  assert.match(missing, /Inactive, Iris[\s\S]*Inactive \(not brought over\)/);
+  assert.match(missing, /Added by a rater/);
+  assert.match(missing, /Behind, Left[\s\S]*Not on the new roster/);
+  assert.doesNotMatch(missing, /Same, Stay/);
+  assert.match(page.slice(page.indexOf('id="new"'), page.indexOf('id="moved"')), /Face, Fresh/);
+  assert.match(page.slice(page.indexOf('id="moved"')), /Team, Swap[\s\S]*Cmp A #9[\s\S]*Cmp B #9/);
+  assert.strictEqual((await rater.get('/admin/seasons/compare')).status, 403);
+
+  // Add the missing player back onto the same-name team
+  const add = await h.post(admin, '/admin/seasons/compare/add', { from: String(old.id), to: String(next.id), player_ids: [String(left.id)] }, `/admin/seasons/compare?from=${old.id}&to=${next.id}`);
+  assert.match((await admin.get(add.headers.location)).text, /1 player added to Cmp Next/);
+  const back = await h.db.one(`SELECT t.name, tr.jersey_number FROM team_rosters tr JOIN teams t ON t.id = tr.team_id JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.season_id = $1 AND sp.player_id = $2`, [next.id, left.id]);
+  assert.deepStrictEqual([back.name, back.jersey_number], ['Cmp B', '9']);
+});
