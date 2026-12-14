@@ -125,7 +125,7 @@ test('team score colour: green at/under the limit, yellow ≤5 over, orange ≤1
   assert.strictEqual(capStatus(0.1 + 0.2 + 49.7, 50).status, 'green', 'floating-point noise does not tip it over');
   const summaries = new Map([[1, { avgOverall: 7 }], [2, { avgOverall: 4.5 }], [3, { avgOverall: null }], [4, { avgOverall: 15 }]]);
   const players = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4, sub: true }];
-  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 11.5, counted: 3, rated: 2, unrated: 1, avgPerPlayer: 5.75, goalies: 0 });
+  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 26.5, counted: 4, regulars: 3, subs: 1, rated: 3, unrated: 1, avgPerPlayer: 8.83, goalies: 0 });
   // Automatic caps: 17 × the middle points of the league's level
   const { autoCap } = require('../src/lib/teamscore');
   assert.deepStrictEqual(['D2', 'D1', 'C2', 'C1B2', 'C1/B2', 'B1A2', 'A', 'BEG', 'D3', 'D1C2', 'Rec League', ''].map((d) => autoCap(d) && autoCap(d).cap),
@@ -144,7 +144,8 @@ test('compliance: subs are checked against the rating rules (but not the points)
   const isSub = (p) => Boolean(p.sub);
   const isGoalie = (p) => Boolean(p.goalie);
   const ts = teamScore(players, summaries, isSub, isGoalie);
-  assert.strictEqual(ts.score, 4.5, 'subs and goalies still don\'t count toward the points');
+  assert.strictEqual(ts.score, 14.7, 'subs count toward the points; goalies don\'t');
+  assert.strictEqual(teamScore([...players, { id: 5, added_by: 9, sub: true }], new Map([...summaries, [5, { avgOverall: 20 }]]), isSub, isGoalie).score, 14.7, 'rater placeholders stay out');
   const c = compliance({ players, summaries, isSub, isGoalie, rules: { maxRating: 5, topRating: 4, maxTop: 2 }, score: ts.score, cap: 40 });
   assert.strictEqual(c.flags.get(2), 'over-max');
   assert.strictEqual(c.flags.get(4), 'over-top');

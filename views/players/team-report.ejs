@@ -24,7 +24,7 @@
     <div class="report-score">
       <%- include('../partials/team-score', { s: score, big: true }) %>
       <span class="small muted"><% if (score.cap === null) { %>No cap for this league.<% } else if (score.over > 0) { %><%= fmt(score.over) %> points over the <%= fmt(score.cap) %> cap.<% } else { %><%= fmt(-score.over) %> points under the <%= fmt(score.cap) %> cap.<% } %>
-        Sum of <%= score.counted %> regular players' final ratings<%= score.unrated ? ` (${score.unrated} unrated count as 0)` : '' %>; subs<%= score.goalies ? ` and ${score.goalies} goalie${score.goalies === 1 ? '' : 's'}` : ' and goalies' %> aren't counted.<% if (score.capInfo && score.capInfo.source === 'auto') { %> Cap = <%= score.capInfo.rosterSize %> × <%= score.capInfo.mid %> (middle points of <%= score.capInfo.level %>).<% } %></span>
+        Sum of <%= score.counted %> player<%= score.counted === 1 ? "'s final rating" : "s' final ratings" %> (<%= score.regulars %> full-time + <%= score.subs %> sub<%= score.subs === 1 ? '' : 's' %>)<%= score.unrated ? `; ${score.unrated} unrated count as 0` : '' %>; <%= score.goalies ? `${score.goalies} goalie${score.goalies === 1 ? '' : 's'} aren't` : "goalies aren't" %> counted.<% if (score.capInfo && score.capInfo.source === 'auto') { %> Cap = <%= score.capInfo.rosterSize %> × <%= score.capInfo.mid %> (middle points of <%= score.capInfo.level %>).<% } %></span>
       <%- include('../partials/team-avg', { s: score, big: true }) %> <span class="small muted">(<%= score.rated %> rated)</span>
     </div>
     <%- include('../partials/compliance', { c: compliance, rules: rules, score: score }) %>
@@ -48,7 +48,7 @@
     </tbody>
   </table>
   </div>
-  <p class="small muted">* Rating assigned by a reviewer, or final level set by an admin. Final rating is the average of all raters' points unless a reviewer assigned one. Score is the sum of the regular players' final ratings; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
+  <p class="small muted">* Rating assigned by a reviewer, or final level set by an admin. Final rating is the average of all raters' points unless a reviewer assigned one. Score is the sum of every skater's final rating, subs included; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
   <h3>Individual GURHA rating scale</h3>
   <div class="scale">
     <% levels.BANDS.forEach(function (b) { %><div><%- include('../partials/level', { level: b.level }) %> <span class="muted small"><%= Object.entries(b.points).map(([st, pts]) => st ? `${levels.STEP_NAMES[st]} ${pts}` : pts).join(' · ') %></span></div><% }) %>

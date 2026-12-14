@@ -19,7 +19,7 @@
     <li><strong>Highest rating allowed:</strong> <%= lr.maxRating !== null && lr.maxRating !== undefined ? fmt(lr.maxRating) : 'not set' %></li>
     <li><strong>Players over a rating:</strong> <%= lr.topRating !== null && lr.topRating !== undefined ? `at most ${lr.maxTop} rated over ${fmt(lr.topRating)}` : 'not set' %></li>
   </ul>
-  <p class="small muted">Every rated player is checked against the rating rules, subs included; goalies and unrated players aren't. Subs and goalies don't count toward the points. Admins can exempt a player from the rating rules on the team's page.</p>
+  <p class="small muted">Every rated player is checked against the rating rules, subs included; goalies and unrated players aren't. Goalies don't count toward the points; subs do. Admins can exempt a player from the rating rules on the team's page.</p>
   <% if (currentUser.role === 'admin') { %>
     <form method="post" action="/admin/league-rules" class="rules-form">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -52,7 +52,7 @@
   <span class="team-score score-yellow"><strong>Yellow</strong></span> up to 5 over ·
   <span class="team-score score-orange"><strong>Orange</strong></span> 5–10 over ·
   <span class="team-score score-red"><strong>Red</strong></span> more than 10 over.
-  Score is the sum of the regular players' final ratings (subs and goalies don't count; unrated players count 0). Avg / player is over rated regular players (not goalies), next to the cap's share per player (cap ÷ <%= ci ? ci.rosterSize : rosterSize %>).
+  Score is the sum of every skater's final rating, subs included (goalies don't count; unrated players count 0). Avg / player is over rated skaters (not goalies), next to the cap's share per player (cap ÷ <%= ci ? ci.rosterSize : rosterSize %>).
 </p>
 
 <div class="team-grid">

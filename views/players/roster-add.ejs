@@ -64,7 +64,7 @@
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" name="is_sub"<%= values.is_sub ? ' checked' : '' %>> Sub (doesn't count toward the team's points)</label>
+    <label class="check"><input type="checkbox" name="is_sub"<%= values.is_sub ? ' checked' : '' %>> Sub (counts toward the team's points like a full-time player)</label>
     <% if (matches.length) { %>
       <label class="check confirm-new"><input type="checkbox" name="confirm_new"> This is a different person. Add them as a new player.</label>
     <% } %>

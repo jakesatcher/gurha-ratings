@@ -440,7 +440,7 @@ async function withScores(data, seasonId) {
     l.rules = rules(l.division);
     for (const t of l.teams) {
       const isSub = (p) => !p.memberships.some((m) => m.team_id === t.id && !m.is_sub);
-      const isGoalie = (p) => p.memberships.some((m) => m.team_id === t.id && !m.is_sub && TS.isGoaliePosition(m.position));
+      const isGoalie = (p) => p.memberships.some((m) => m.team_id === t.id && TS.isGoaliePosition(m.position));
       t.goalieIds = new Set(t.members.filter(isGoalie).map((p) => p.id));
       t.exceptions = exceptions(t.id);
       Object.assign(t, TS.teamScore(t.members, data.summaries, isSub, isGoalie));
@@ -457,7 +457,7 @@ async function teamCheck(team, players, summaries) {
   const capInfo = caps(team.division);
   const cap = capInfo ? capInfo.cap : null;
   const isSub = (p) => p.team_is_sub;
-  const isGoalie = (p) => !p.team_is_sub && TS.isGoaliePosition(p.team_position);
+  const isGoalie = (p) => TS.isGoaliePosition(p.team_position);
   const score = TS.teamScore(players, summaries, isSub, isGoalie);
   const ex = exceptions(team.id);
   const leagueRules = rules(team.division);

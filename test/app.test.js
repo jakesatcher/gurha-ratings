@@ -859,7 +859,7 @@ test('raters add unlisted players to a team, rate them, and admins merge them in
   // Team page lists them separately with the description; they don't count toward the Score
   const teamPage = await rater.get(`/teams/${team.id}`);
   assert.match(teamPage.text, /Added by raters[\s\S]*#12, Unlisted[\s\S]*Red helmet/);
-  assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /Sum of 1 regular players/);
+  assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /Sum of 1 player&#39;s final rating \(1 full-time \+ 0 subs\)/);
   assert.match((await admin.get(`/reports/export.csv?team=${team.id}`)).text, /"#12, Unlisted \(Added\)",12,20\.00/);
 
   // Viewers can't add
@@ -1312,9 +1312,9 @@ test('roster builder: model a team from its roster, download the model as CSV, n
     'Builders,Benchy,,Sub,Hypothetical,20.00,A',
     'Builders,"Drop, Bo",,Not counted,Removed,3.00,D2',
     '',
-    'Builders,Team points total,,3 regulars,Cap 34.00 (19.00 under),15.00,', // subs don't count
-    'Builders,Average per player,,3 rated,Cap share 2.00,5.00,D1',
-    'Builders,Compliance,,,OK,,',
+    'Builders,Team points total,,4 players (1 sub),Cap 34.00 (1.00 over),35.00,', // subs count
+    'Builders,Average per player,,4 rated,Cap share 2.00,8.75,C2',
+    'Builders,Compliance,,,Out of compliance: Team points 35.00 are 1.00 over the 34.00 cap.,,',
   ]);
   assert.match(lines[0], /^Roster model \(not an official roster\)/);
   assert.deepStrictEqual(await h.db.one('SELECT count(*)::int AS n FROM team_rosters'), before, 'no roster changes');
@@ -1626,7 +1626,7 @@ test('team rules: points cap per player, highest rating, players over a threshol
   const model = { team: team.id, entries: Object.values(ids).map((id) => ({ id, sub: false })), removed: [] };
   const mcsv = (await h.post(admin, '/roster-builder/export.csv', { model: JSON.stringify(model) }, '/roster-builder')).text;
   assert.match(mcsv, /"Rules, Gus",,Goalie,On roster,20\.00,A/);
-  assert.match(mcsv, /Team points total,,4 regulars,Cap 46\.75/);
+  assert.match(mcsv, /Team points total,,4 players \(0 subs\),Cap 46\.75/);
   assert.match(mcsv, /Compliance,,,OK/);
 
   // Removing the exception puts the team back out of compliance

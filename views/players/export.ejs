@@ -31,7 +31,7 @@
       <% }) %>
     </tbody>
   </table>
-  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Rating assigned by a reviewer (appeal or rating request) or level set by an admin. — not rated yet. Team points total is the sum of the regular players' ratings (subs and goalies don't count; unrated players count 0); average per player is over rated regular players, not goalies. Compliance checks the league's cap and rating rules; players marked (Exception) are exempt from the rating rules.</p>
+  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Rating assigned by a reviewer (appeal or rating request) or level set by an admin. — not rated yet. Team points total is the sum of every skater's rating, subs included (goalies don't count; unrated players count 0); average per player is over rated skaters, not goalies. Compliance checks the league's cap and rating rules; players marked (Exception) are exempt from the rating rules.</p>
   <% } %>
 </section>
 <%- include('../partials/foot') %>

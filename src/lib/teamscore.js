@@ -5,24 +5,28 @@
 const db = require('../db');
 const { roundHalfUp, levelForDivision, BANDS } = require('./levels');
 
-// Players counted toward a team's cap.
+// Players counted toward a team's cap: a full roster is 14 full-time skaters and 3 subs.
 const ROSTER_SIZE = 17;
 
 const isGoaliePosition = (position) => String(position || '').trim().toUpperCase() === 'G';
 
-// Regular roster players only (subs fill in and don't count against a team; goalies are labelled and
-// left out of the Score, the average and the rules). Unrated players add 0 to the Score; the
+// Every skater on the roster counts, full-time players and subs alike; goalies are labelled and left
+// out of the Score, the average and the rules. Players a rater added as a placeholder (added_by) stay
+// out of the Score until they're merged into a real player. Unrated players add 0 to the Score; the
 // per-player average is over rated players only.
 function teamScore(players, summaries, isSub, isGoalie = () => false) {
-  const goalies = players.filter((p) => !isSub(p) && isGoalie(p)).length;
-  const regulars = players.filter((p) => !isSub(p) && !isGoalie(p));
-  const rated = regulars.filter((p) => summaries.get(p.id).avgOverall !== null);
+  const goalies = players.filter((p) => isGoalie(p)).length;
+  const skaters = players.filter((p) => !isGoalie(p) && !p.added_by);
+  const rated = skaters.filter((p) => summaries.get(p.id).avgOverall !== null);
   const total = rated.reduce((sum, p) => sum + summaries.get(p.id).avgOverall, 0);
+  const subs = skaters.filter((p) => isSub(p)).length;
   return {
     score: roundHalfUp(total, 2),
-    counted: regulars.length,
+    counted: skaters.length,
+    regulars: skaters.length - subs,
+    subs,
     rated: rated.length,
-    unrated: regulars.length - rated.length,
+    unrated: skaters.length - rated.length,
     avgPerPlayer: rated.length ? roundHalfUp(total / rated.length, 2) : null,
     goalies,
   };
@@ -56,7 +60,7 @@ const f2 = (n) => Number(n).toFixed(2);
 
 // Checks a team against its league's rules: the points cap, the highest rating allowed, and how many
 // players may be rated over the threshold. Every rated player who isn't a goalie is checked, subs
-// included (subs still don't count toward the points); an exception exempts a player from the two
+// included; an exception exempts a player from the two
 // rating rules (their points still count).
 // Returns { ok, issues: [text], flags: Map(player id → 'over-max' | 'over-top' | 'exempt'), topCount }.
 function compliance({ players, summaries, isSub, isGoalie = () => false, exceptions = new Map(), rules, score, cap }) {

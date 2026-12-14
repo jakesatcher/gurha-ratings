@@ -123,8 +123,8 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
   const removed = (Array.isArray(model.removed) ? model.removed : []).slice(0, MAX_ENTRIES)
     .map((id) => byId.get(Number(id))).filter((p) => p && !seen.has(p.id));
 
-  const regulars = rows.filter((r) => !r.sub && !r.goalie);
-  const rated = regulars.filter((r) => r.rating !== null);
+  const skaters = rows.filter((r) => !r.goalie);
+  const rated = skaters.filter((r) => r.rating !== null);
   const total = rated.reduce((sum, r) => sum + r.rating, 0);
   const score = levels.roundHalfUp(total, 2);
   const avg = rated.length ? levels.roundHalfUp(total / rated.length, 2) : null;
@@ -159,7 +159,7 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
       return [teamName, playerName(p), '', 'Not counted', 'Removed', f2(s.avgOverall), s.level || ''];
     }),
     [],
-    [teamName, 'Team points total', '', `${regulars.length} regulars`, cap !== null ? `Cap ${f2(cap)}${over > 0 ? ` (${f2(over)} over)` : ` (${f2(-over)} under)`}` : 'No cap', f2(score), ''],
+    [teamName, 'Team points total', '', `${skaters.length} players (${skaters.filter((r) => r.sub).length} sub${skaters.filter((r) => r.sub).length === 1 ? '' : 's'})`, cap !== null ? `Cap ${f2(cap)}${over > 0 ? ` (${f2(over)} over)` : ` (${f2(-over)} under)`}` : 'No cap', f2(score), ''],
     [teamName, 'Average per player', '', `${rated.length} rated`, cap !== null ? `Cap share ${f2(team.per)}` : '', f2(avg), avg !== null ? levels.levelForScore(avg) : ''],
     [teamName, 'Compliance', '', '', !check.hasRules ? 'No rules set' : check.ok ? 'OK' : `Out of compliance: ${check.issues.join(' ')}`, '', ''],
   ]);
