@@ -146,6 +146,20 @@ function sendQuietly(message) {
 }
 
 // Problems an admin should know about (shown on Admin → Email and logged at startup).
+// Every link in every email starts with APP_URL. Flags it when it points at a hostname that only
+// redirects (REDIRECT_HOSTS), or at localhost on the live site.
+function linkWarnings(appUrl = config.appUrl, redirectHosts = config.redirectHosts, isProd = config.isProd) {
+  let host = null;
+  try { host = new URL(appUrl).hostname.toLowerCase(); } catch { return [`APP_URL "${appUrl}" isn't a valid address, so links in emails won't work. Set it to the site's address, e.g. https://gurha.recleagueratings.com.`]; }
+  if (redirectHosts.includes(host)) {
+    return [`Links in emails point to ${host}, which is listed in REDIRECT_HOSTS as an old address. Set APP_URL to the site's current address (e.g. https://gurha.recleagueratings.com) in Railway.`];
+  }
+  if (isProd && /^(localhost|127\.0\.0\.1)$/.test(host)) {
+    return ["APP_URL isn't set, so links in emails point to localhost. Set APP_URL to the site's address in Railway."];
+  }
+  return [];
+}
+
 function configWarnings() {
   const warnings = [];
   if (!isConfigured()) warnings.push('No email provider is configured, so codes are only printed to the server log. Set RESEND_API_KEY.');
@@ -155,7 +169,8 @@ function configWarnings() {
   else if (config.mail.expectedDomain && domain !== config.mail.expectedDomain && !domain.endsWith(`.${config.mail.expectedDomain}`)) {
     warnings.push(`MAIL_FROM uses ${domain}, not ${config.mail.expectedDomain}. Resend only sends from domains verified in your Resend account.`);
   }
+  warnings.push(...linkWarnings());
   return warnings;
 }
 
-module.exports = { SAFE_ADDRESS, send, sendQuietly, escapeHtml, outbox, isConfigured, provider, configWarnings, redact, MailError };
+module.exports = { SAFE_ADDRESS, send, sendQuietly, escapeHtml, outbox, isConfigured, provider, configWarnings, linkWarnings, redact, MailError };

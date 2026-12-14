@@ -159,3 +159,13 @@ test('compliance: subs are checked against the rating rules (but not the points)
   assert.strictEqual(exempt.flags.get(2), 'exempt');
   assert.strictEqual(exempt.ok, true);
 });
+
+test('email links: APP_URL on an old redirecting hostname (or localhost on the live site) is flagged', () => {
+  const { linkWarnings } = require('../src/lib/mailer');
+  const old = ['robertmagnusmissesthe.net', 'www.robertmagnusmissesthe.net'];
+  assert.match(linkWarnings('https://robertmagnusmissesthe.net', old, true)[0], /point to robertmagnusmissesthe\.net, which is listed in REDIRECT_HOSTS/);
+  assert.deepStrictEqual(linkWarnings('https://gurha.recleagueratings.com', old, true), []);
+  assert.match(linkWarnings('http://localhost:3000', [], true)[0], /APP_URL isn't set/);
+  assert.deepStrictEqual(linkWarnings('http://localhost:3000', [], false), []);
+  assert.match(linkWarnings('not a url', [], true)[0], /isn't a valid address/);
+});

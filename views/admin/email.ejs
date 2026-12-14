@@ -18,6 +18,7 @@
     <dl class="dl">
       <dt>Provider</dt><dd><%= mail.provider === 'resend' ? 'Resend' : mail.provider === 'smtp' ? 'SMTP' : 'None (printing to server log)' %></dd>
       <dt>From</dt><dd><code><%= mail.from %></code></dd>
+      <dt>Links go to</dt><dd><code><%= mail.appUrl %></code><% let linkHost = ''; try { linkHost = new URL(mail.appUrl).hostname; } catch (e) {} %><% if (linkHost && mail.browsingHost && linkHost !== mail.browsingHost) { %> <span class="tag tag-warn">not this site's address (<%= mail.browsingHost %>)</span><% } %><br><span class="small muted">Every link in every email (approvals, sign-in, password resets, reviews) starts with this. It's the <code>APP_URL</code> setting in Railway.</span></dd>
       <dt>Reply-to</dt><dd><%= mail.replyTo ? mail.replyTo : '—' %></dd>
       <dt>Delivery tracking</dt><dd><%= mail.webhook ? 'On (Resend webhook)' : 'Off' %></dd>
       <dt>Last 7 days</dt><dd><%= stats.week %> sent<%= stats.problems ? `, ${stats.problems} problem${stats.problems === 1 ? '' : 's'}` : '' %></dd>

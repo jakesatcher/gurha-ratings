@@ -34,6 +34,8 @@ router.get('/email', async (req, res) => {
       replyTo: config.mail.replyTo,
       webhook: Boolean(config.mail.resendWebhookSecret),
       webhookUrl: `${config.appUrl}/webhooks/resend`,
+      appUrl: config.appUrl,
+      browsingHost: req.hostname,
       warnings: mailer.configWarnings(),
     },
     logRows,
