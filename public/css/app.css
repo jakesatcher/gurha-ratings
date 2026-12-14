@@ -807,3 +807,23 @@ html { scroll-padding-top: 1rem; }
   .rd-value { font-size: 1.15rem; }
   .rd-figure .small { font-size: .72rem; }
 }
+
+/* Team compliance with league rules; goalies */
+.tag-goalie { background: var(--info-bg); color: var(--info-text); border-color: transparent; }
+.compliance { margin: .6rem 0; padding: .55rem .8rem; border-radius: 8px; }
+.compliance.cp-ok { background: var(--ok-bg); color: var(--ok-text); }
+.compliance.cp-out { background: var(--err-bg); color: var(--err-text); }
+.compliance .muted { color: inherit; opacity: .85; }
+.compliance .cp-head { margin: 0; display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+.cp-issues { margin: .35rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+.compliance-pill { display: inline-block; font-size: .78rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; }
+.compliance-pill.cp-ok { color: var(--ok-text); background: var(--ok-bg); }
+.compliance-pill.cp-out { color: var(--err-text); background: var(--err-bg); }
+.rules-list { margin: .25rem 0 .5rem; padding-left: 1.1rem; }
+.rules-form { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: flex-end; }
+.rules-form label { flex: 0 1 13rem; min-width: 0; }
+.rules-form input { max-width: 100%; }
+.rules-pair { display: flex; align-items: center; gap: .4rem; }
+.rules-pair input { width: 5.5rem; }
+.export-table tr.export-out td { color: var(--err-text); }
+.export-table tr.export-flag td:nth-child(3) { color: var(--danger); font-weight: 600; }

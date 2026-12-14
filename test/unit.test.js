@@ -125,7 +125,7 @@ test('team score colour: green at/under the limit, yellow ≤5 over, orange ≤1
   assert.strictEqual(capStatus(0.1 + 0.2 + 49.7, 50).status, 'green', 'floating-point noise does not tip it over');
   const summaries = new Map([[1, { avgOverall: 7 }], [2, { avgOverall: 4.5 }], [3, { avgOverall: null }], [4, { avgOverall: 15 }]]);
   const players = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4, sub: true }];
-  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 11.5, counted: 3, rated: 2, unrated: 1, avgPerPlayer: 5.75 });
+  assert.deepStrictEqual(teamScore(players, summaries, (p) => p.sub), { score: 11.5, counted: 3, rated: 2, unrated: 1, avgPerPlayer: 5.75, goalies: 0 });
   // Automatic caps: 17 × the middle points of the league's level
   const { autoCap } = require('../src/lib/teamscore');
   assert.deepStrictEqual(['D2', 'D1', 'C2', 'C1B2', 'C1/B2', 'B1A2', 'A', 'BEG', 'D3', 'D1C2', 'Rec League', ''].map((d) => autoCap(d) && autoCap(d).cap),

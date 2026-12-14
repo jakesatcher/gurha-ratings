@@ -97,7 +97,7 @@ async function searchRoster(seasonId, { q, teamId, position, includeInactive } =
 // Players on one team, with that team's jersey number and sub flag (regulars first).
 async function teamRoster(teamId) {
   return db.many(
-    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub
+    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub, tr.position AS team_position
        FROM (${ROSTER_SELECT}) r
        JOIN team_rosters tr ON tr.season_player_id = r.season_player_id AND tr.team_id = $1
       WHERE r.active

@@ -755,7 +755,7 @@ test('Teams tab: league → team summary with a Score and average per player, co
   assert.strictEqual(await statusAt(), 'orange');
   await setCap('12'); // 13 over
   assert.strictEqual(await statusAt(), 'red');
-  assert.match((await admin.get('/reports/leagues/Cap%20League')).text, /name="max_points"[^>]*value="12"[\s\S]*Cap: <strong>12\.00/);
+  assert.match((await admin.get('/reports/leagues/Cap%20League')).text, /Points cap:<\/strong> 12\.00 per team[\s\S]*name="cap_per_player"[^>]*value="0.71"/);
   const summary = await admin.get(`/reports/teams?team=${caps.id}`);
   assert.match(summary.text, /<strong>25\.00<\/strong><span class="ts-cap"> \/ 12\.00/);
   assert.match(summary.text, /13\.00 points over the 12\.00 cap/);
@@ -800,11 +800,12 @@ test('export: League, Team, Player, Number, Rating as CSV and a printable page',
     "Exp League,Exporters,\"'=cmd, Bad\",30,,", // formula-looking text is neutralised
     'Exp League,Exporters,Team points total,,12.00,', // no cap: the league name isn't a level
     'Exp League,Exporters,Average per player,,12.00,C1/B2', // over rated regular players
+    'Exp League,Exporters,Compliance,,,No rules set',
   ]);
 
   const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Exporters'`);
   const one = await admin.get(`/reports/export.csv?team=${team.id}`);
-  assert.strictEqual(one.text.trim().split('\r\n').length, 6);
+  assert.strictEqual(one.text.trim().split('\r\n').length, 7);
   assert.match((await admin.get('/reports/export.csv')).text, /Exp League,Exporters,"Alpha, Amy"/);
 
   const page = await admin.get('/reports/export?league=Exp%20League');
@@ -1280,7 +1281,7 @@ test('roster builder: model a team from its roster, download the model as CSV, n
   const data = JSON.parse(/<script type="application\/json" id="rb-data">([\s\S]*?)<\/script>/.exec(page.text)[1]);
   assert.strictEqual(data.start, team.id);
   assert.strictEqual(data.teams.find((t) => t.id === team.id).cap, 34, 'D3 (today D2) cap: 17 × 2');
-  assert.deepStrictEqual(data.players.find((p) => p.id === keep).t, [[team.id, '4', 0]]);
+  assert.deepStrictEqual(data.players.find((p) => p.id === keep).t, [[team.id, '4', 0, 0]]);
   assert.match(page.text, /\/static\/js\/roster-builder\.js\?v=/);
   assert.match(page.text, /href="\/roster-builder"/, 'in the main menu');
   assert.strictEqual((await h.request(app).get('/roster-builder')).headers.location, '/login');
@@ -1313,6 +1314,7 @@ test('roster builder: model a team from its roster, download the model as CSV, n
     '',
     'Builders,Team points total,,3 regulars,Cap 34.00 (19.00 under),15.00,', // subs don't count
     'Builders,Average per player,,3 rated,Cap share 2.00,5.00,D1',
+    'Builders,Compliance,,,OK,,',
   ]);
   assert.match(lines[0], /^Roster model \(not an official roster\)/);
   assert.deepStrictEqual(await h.db.one('SELECT count(*)::int AS n FROM team_rosters'), before, 'no roster changes');
@@ -1550,4 +1552,84 @@ test('reviews: appeals and rating requests show the rating data, and the reviewe
   await h.post(rater, `/reviews/players/${asa.id}/assigned`, { action: 'clear' }, `/players/${asa.id}`);
   assert.strictEqual((await h.db.one('SELECT points_override FROM season_players WHERE player_id = $1', [asa.id])).points_override, null);
   assert.match((await admin.get(`/players/${asa.id}`)).text, /level-d2 level-big">D1</);
+});
+
+test('team rules: points cap per player, highest rating, players over a threshold, exceptions, and goalies', async () => {
+  await h.createUser({ email: 'rules-admin@test.com', name: 'Tr Admin', role: 'admin' });
+  await h.createUser({ email: 'rules-rater@test.com', name: 'Tr Rater', role: 'rater' });
+  const admin = await h.login(app, 'rules-admin@test.com');
+  const rater = await h.login(app, 'rules-rater@test.com');
+  const grades = { Ace: 'D1:H', Bea: 'D1:M', Cal: 'D1:M', Gus: 'A', Dee: 'D2:M' }; // 6, 5, 5, 20, 2
+  for (const [first, n] of [['Ace', '1'], ['Bea', '2'], ['Cal', '3'], ['Gus', '30'], ['Dee', '4']]) {
+    await h.post(admin, '/admin/players', { first_name: first, last_name: 'Rules', team: 'Rules FC', division: 'D3', jersey_number: n }, '/admin/players/new');
+  }
+  const ids = {};
+  for (const first of Object.keys(grades)) {
+    ids[first] = (await h.db.one(`SELECT id FROM players WHERE first_name = $1 AND last_name = 'Rules'`, [first])).id;
+    await h.post(admin, `/players/${ids[first]}/rate`, fullRating({ [S]: grades[first] }));
+  }
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Rules FC'`);
+  await h.db.query(
+    `UPDATE team_rosters SET position = 'G' WHERE team_id = $1 AND season_player_id = (SELECT id FROM season_players WHERE player_id = $2)`,
+    [team.id, ids.Gus]
+  );
+
+  // Without rules: the automatic cap only; the goalie's 20 points don't count
+  let page = await admin.get(`/teams/${team.id}`);
+  assert.match(page.text, /Score<\/span> <strong>18\.00<\/strong>/, '6 + 5 + 5 + 2, goalie left out');
+  assert.match(page.text, /1 goalie not counted/);
+  assert.match(page.text, /class="tag tag-goalie"[^>]*>Goalie</);
+  assert.match(page.text, /✓ In compliance/);
+
+  // Rules: only admins; bad input is refused
+  assert.strictEqual((await h.post(rater, '/admin/league-rules', { division: 'D3', max_rating: '5' }, '/reports/leagues/D3')).status, 403);
+  await h.post(admin, '/admin/league-rules', { division: 'D3', max_rating: '5', top_rating: '4' }, '/reports/leagues/D3');
+  assert.strictEqual(await h.db.one(`SELECT 1 AS x FROM league_rules WHERE division = 'D3'`), null, 'threshold without a count');
+  await h.post(admin, '/admin/league-rules', { division: 'D3', cap_per_player: '2.75', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
+  const season = await h.db.one('SELECT id FROM seasons WHERE is_current');
+  assert.strictEqual(Number((await h.db.one(`SELECT max_points FROM league_caps WHERE season_id = $1 AND division = 'D3'`, [season.id])).max_points), 46.75);
+  const league = await admin.get('/reports/leagues/D3');
+  assert.match(league.text, /Points cap:<\/strong> 46\.75 per team \(17 × 2\.75 per player\)/);
+  assert.match(league.text, /at most 2 rated over 4\.00/);
+  assert.match(league.text, /✕ Out of compliance \(2\)/);
+  assert.match((await admin.get('/reports/teams')).text, /✕ 1 team out of compliance/);
+
+  page = await admin.get(`/teams/${team.id}`);
+  assert.match(page.text, /✕ Out of compliance/);
+  assert.match(page.text, /Ace Rules is rated 6\.00, above the highest rating allowed \(5\.00\)\./);
+  assert.match(page.text, /3 players are rated over 4\.00; 2 are allowed\./);
+  assert.match(page.text, /Over max rating/);
+  assert.match(page.text, />Over 4\.00</);
+  const csv = (await admin.get(`/reports/export.csv?team=${team.id}`)).text;
+  assert.match(csv, /"Rules, Gus \(Goalie\)",30,20\.00,A/);
+  assert.match(csv, /"Rules, Ace \(Over max rating\)"/);
+  assert.match(csv, /Rules FC,Compliance,,,"Out of compliance: Ace Rules is rated 6\.00/);
+
+  // An exception exempts Ace from both rating rules: now in compliance
+  await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'add', player_id: ids.Ace, reason: 'x' }, `/teams/${team.id}`);
+  assert.strictEqual(await h.db.one('SELECT 1 AS x FROM team_exceptions WHERE team_id = $1', [team.id]), null, 'reason required');
+  assert.notStrictEqual((await h.post(rater, `/admin/teams/${team.id}/exceptions`, { action: 'add', player_id: ids.Ace, reason: 'Board approved' }, `/teams/${team.id}`)).status, 302);
+  await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'add', player_id: ids.Ace, reason: 'Board approved' }, `/teams/${team.id}`);
+  page = await admin.get(`/teams/${team.id}`);
+  assert.match(page.text, /✓ In compliance/);
+  assert.match(page.text, /Board approved/);
+  assert.match(page.text, />Exception</);
+  assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /✓ In compliance/);
+  assert.match((await admin.get(`/reports/export.csv?team=${team.id}`)).text, /"Rules, Ace \(Exception\)"[\s\S]*Compliance,,,OK/);
+
+  // Roster builder carries the rules, exceptions and goalie flags
+  const rb = await admin.get(`/roster-builder?team=${team.id}`);
+  const data = JSON.parse(rb.text.match(/<script type="application\/json" id="rb-data">([\s\S]*?)<\/script>/)[1]);
+  const t = data.teams.find((x) => x.id === team.id);
+  assert.deepStrictEqual([t.rules, t.ex], [{ mx: 5, tr: 4, mt: 2 }, [ids.Ace]]);
+  assert.strictEqual(data.players.find((p) => p.id === ids.Gus).t[0][3], 1);
+  const model = { team: team.id, entries: Object.values(ids).map((id) => ({ id, sub: false })), removed: [] };
+  const mcsv = (await h.post(admin, '/roster-builder/export.csv', { model: JSON.stringify(model) }, '/roster-builder')).text;
+  assert.match(mcsv, /"Rules, Gus",,Goalie,On roster,20\.00,A/);
+  assert.match(mcsv, /Team points total,,4 regulars,Cap 46\.75/);
+  assert.match(mcsv, /Compliance,,,OK/);
+
+  // Removing the exception puts the team back out of compliance
+  await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'remove', player_id: ids.Ace }, `/teams/${team.id}`);
+  assert.match((await admin.get(`/teams/${team.id}`)).text, /✕ Out of compliance/);
 });

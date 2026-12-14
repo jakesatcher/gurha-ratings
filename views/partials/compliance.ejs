@@ -1,0 +1,14 @@
+<%# A team's compliance with its league's rules. Locals: c (compliance), rules, score ({ cap, capInfo }), compact (optional: one-line pill) %>
+<% const r = locals.rules || {}; const cap = score && score.cap !== undefined ? score.cap : null;
+   const ruleText = [cap !== null ? `Cap ${fmt(cap)}${score.capInfo && score.capInfo.source === 'override' ? ` (${rosterSize} × ${fmt(cap / rosterSize)})` : ''}` : null,
+     r.maxRating !== null && r.maxRating !== undefined ? `highest rating ${fmt(r.maxRating)}` : null,
+     r.topRating !== null && r.topRating !== undefined && r.maxTop !== null ? `at most ${r.maxTop} over ${fmt(r.topRating)}` : null].filter(Boolean).join(' · '); %>
+<% if (locals.compact) { %>
+  <% if (ruleText) { %><span class="compliance-pill <%= c.ok ? 'cp-ok' : 'cp-out' %>" title="<%= c.ok ? 'Meets the league rules' : c.issues.join(' ') %>"><%= c.ok ? '✓ In compliance' : `✕ Out of compliance (${c.issues.length})` %></span><% } %>
+<% } else { %>
+  <div class="compliance <%= c.ok ? 'cp-ok' : 'cp-out' %>">
+    <p class="cp-head"><strong><%= c.ok ? '✓ In compliance' : '✕ Out of compliance' %></strong>
+      <span class="small muted"><%= ruleText ? `League rules: ${ruleText}.` : 'No rules set for this league.' %></span></p>
+    <% if (!c.ok) { %><ul class="cp-issues"><% c.issues.forEach(function (i) { %><li><%= i %></li><% }) %></ul><% } %>
+  </div>
+<% } %>

@@ -230,6 +230,12 @@ async function mergePlayers(client, keepId, dropId) {
     [keepId, dropId]
   );
   summary.suggestionsMoved = (await client.query('UPDATE rating_suggestions SET player_id = $1 WHERE player_id = $2', [keepId, dropId])).rowCount;
+  // Team exceptions follow the player (unless the kept record already has one on that team).
+  await client.query(
+    `UPDATE team_exceptions e SET player_id = $1 WHERE player_id = $2
+       AND NOT EXISTS (SELECT 1 FROM team_exceptions x WHERE x.team_id = e.team_id AND x.player_id = $1)`,
+    [keepId, dropId]
+  );
   await client.query(
     `UPDATE rescore_2026_12 d SET player_id = $1 WHERE d.player_id = $2
         AND NOT EXISTS (SELECT 1 FROM rescore_2026_12 k WHERE k.player_id = $1 AND k.season_id = d.season_id)`,

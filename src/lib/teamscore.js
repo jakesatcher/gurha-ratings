@@ -8,10 +8,14 @@ const { roundHalfUp, levelForDivision, BANDS } = require('./levels');
 // Players counted toward a team's cap.
 const ROSTER_SIZE = 17;
 
-// Regular roster players only (subs fill in and don't count against a team). Unrated players add 0
-// to the Score; the per-player average is over rated players only.
-function teamScore(players, summaries, isSub) {
-  const regulars = players.filter((p) => !isSub(p));
+const isGoaliePosition = (position) => String(position || '').trim().toUpperCase() === 'G';
+
+// Regular roster players only (subs fill in and don't count against a team; goalies are labelled and
+// left out of the Score, the average and the rules). Unrated players add 0 to the Score; the
+// per-player average is over rated players only.
+function teamScore(players, summaries, isSub, isGoalie = () => false) {
+  const goalies = players.filter((p) => !isSub(p) && isGoalie(p)).length;
+  const regulars = players.filter((p) => !isSub(p) && !isGoalie(p));
   const rated = regulars.filter((p) => summaries.get(p.id).avgOverall !== null);
   const total = rated.reduce((sum, p) => sum + summaries.get(p.id).avgOverall, 0);
   return {
@@ -20,7 +24,70 @@ function teamScore(players, summaries, isSub) {
     rated: rated.length,
     unrated: regulars.length - rated.length,
     avgPerPlayer: rated.length ? roundHalfUp(total / rated.length, 2) : null,
+    goalies,
   };
+}
+
+// For one season: division → { maxRating, topRating, maxTop } (each null when not set), or null.
+async function rulesFor(seasonId) {
+  const rows = await db.many('SELECT division, max_rating, top_rating, max_top FROM league_rules WHERE season_id = $1', [seasonId]);
+  const num = (v) => (v === null || v === undefined ? null : Number(v));
+  const byDivision = new Map(rows.map((r) => [r.division, { maxRating: num(r.max_rating), topRating: num(r.top_rating), maxTop: num(r.max_top) }]));
+  return (division) => byDivision.get(capKey(division)) || null;
+}
+
+// For one season: team id → Map(player id → { reason, created_at, created_by_name }).
+async function exceptionsFor(seasonId) {
+  const rows = await db.many(
+    `SELECT e.team_id, e.player_id, e.reason, e.created_at, u.name AS created_by_name
+       FROM team_exceptions e JOIN teams t ON t.id = e.team_id LEFT JOIN users u ON u.id = e.created_by
+      WHERE t.season_id = $1`,
+    [seasonId]
+  );
+  const out = new Map();
+  for (const r of rows) {
+    if (!out.has(r.team_id)) out.set(r.team_id, new Map());
+    out.get(r.team_id).set(r.player_id, r);
+  }
+  return (teamId) => out.get(teamId) || new Map();
+}
+
+const f2 = (n) => Number(n).toFixed(2);
+
+// Checks a team against its league's rules: the points cap, the highest rating allowed, and how many
+// players may be rated over the threshold. Only rated regular players who aren't goalies are checked;
+// an exception exempts a player from the two rating rules (their points still count).
+// Returns { ok, issues: [text], flags: Map(player id → 'over-max' | 'over-top' | 'exempt'), topCount }.
+function compliance({ players, summaries, isSub, isGoalie = () => false, exceptions = new Map(), rules, score, cap }) {
+  const issues = [];
+  const flags = new Map();
+  const name = (p) => `${p.first_name} ${p.last_name}`;
+  if (cap !== null && cap !== undefined && score !== null && score > Number(cap)) {
+    issues.push(`Team points ${f2(score)} are ${f2(score - Number(cap))} over the ${f2(cap)} cap.`);
+  }
+  const checked = players.filter((p) => !isSub(p) && !isGoalie(p) && summaries.get(p.id).avgOverall !== null);
+  const rating = (p) => summaries.get(p.id).avgOverall;
+  const r = rules || {};
+  let topCount = 0;
+  if (r.maxRating !== null && r.maxRating !== undefined) {
+    for (const p of checked.filter((x) => rating(x) > r.maxRating)) {
+      if (exceptions.has(p.id)) { flags.set(p.id, 'exempt'); continue; }
+      flags.set(p.id, 'over-max');
+      issues.push(`${name(p)} is rated ${f2(rating(p))}, above the highest rating allowed (${f2(r.maxRating)}).`);
+    }
+  }
+  if (r.topRating !== null && r.topRating !== undefined && r.maxTop !== null && r.maxTop !== undefined) {
+    const over = checked.filter((x) => rating(x) > r.topRating);
+    for (const p of over) {
+      if (exceptions.has(p.id)) flags.set(p.id, 'exempt');
+      else if (!flags.has(p.id)) flags.set(p.id, 'over-top');
+    }
+    topCount = over.filter((p) => !exceptions.has(p.id)).length;
+    if (topCount > r.maxTop) {
+      issues.push(`${topCount} players are rated over ${f2(r.topRating)}; ${r.maxTop} ${r.maxTop === 1 ? 'is' : 'are'} allowed.`);
+    }
+  }
+  return { ok: issues.length === 0, issues, flags, topCount, hasRules: Boolean(cap !== null && cap !== undefined) || Boolean(rules) };
 }
 
 // green: at or under; yellow: up to 5 over; orange: over 5 up to 10; red: more than 10 over.
@@ -52,4 +119,4 @@ async function capsFor(seasonId) {
   };
 }
 
-module.exports = { ROSTER_SIZE, teamScore, capStatus, capKey, autoCap, capsFor };
+module.exports = { ROSTER_SIZE, isGoaliePosition, teamScore, capStatus, capKey, autoCap, capsFor, rulesFor, exceptionsFor, compliance };

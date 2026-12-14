@@ -48,14 +48,45 @@
     render();
   }
 
+  // Goalies (position G on this team, or the player's position) don't count toward points or rules.
   function info(e) {
-    if (e.id != null) { var p = PLAYERS[e.id]; return { name: p.n, rating: p.r, level: p.lv }; }
+    if (e.id != null) {
+      var p = PLAYERS[e.id];
+      var s = state.team ? spotOn(p, state.team.id) : null;
+      return { name: p.n, rating: p.r, level: p.lv, goalie: s ? !!s[3] : !!p.g };
+    }
     var g = GRADES[e.grade];
-    return { name: e.name || 'New player', rating: g.points, level: (levelFor(g.points) || [null])[0] };
+    return { name: e.name || 'New player', rating: g.points, level: (levelFor(g.points) || [null])[0], goalie: false };
+  }
+
+  // The league's rules for the team: { issues: [], flags: { entry key: 'over-max' | 'over-top' | 'exempt' } }.
+  function compliance(entries, score, cap, team) {
+    var issues = [], flags = {};
+    if (cap != null && score > cap) issues.push('Team points ' + f2(score) + ' are ' + f2(score - cap) + ' over the ' + f2(cap) + ' cap.');
+    var r = team && team.rules;
+    var ex = team ? team.ex : [];
+    var checked = entries.filter(function (e) { var i = info(e); return !e.sub && !i.goalie && i.rating != null; });
+    var exempt = function (e) { return e.id != null && ex.indexOf(e.id) !== -1; };
+    if (r && r.mx != null) {
+      checked.forEach(function (e) {
+        var i = info(e);
+        if (i.rating <= r.mx) return;
+        if (exempt(e)) { flags[e.key] = 'exempt'; return; }
+        flags[e.key] = 'over-max';
+        issues.push(i.name + ' is rated ' + f2(i.rating) + ', above the highest rating allowed (' + f2(r.mx) + ').');
+      });
+    }
+    if (r && r.tr != null && r.mt != null) {
+      var over = checked.filter(function (e) { return info(e).rating > r.tr; });
+      over.forEach(function (e) { if (exempt(e)) flags[e.key] = 'exempt'; else if (!flags[e.key]) flags[e.key] = 'over-top'; });
+      var n = over.filter(function (e) { return !exempt(e); }).length;
+      if (n > r.mt) issues.push(n + ' players are rated over ' + f2(r.tr) + '; ' + r.mt + (r.mt === 1 ? ' is' : ' are') + ' allowed.');
+    }
+    return { issues: issues, flags: flags, hasRules: cap != null || !!r };
   }
 
   function totals(entries) {
-    var regs = entries.filter(function (e) { return !e.sub; });
+    var regs = entries.filter(function (e) { return !e.sub && !info(e).goalie; });
     var rated = regs.map(info).filter(function (i) { return i.rating != null; });
     var sum = rated.reduce(function (a, i) { return a + i.rating; }, 0);
     return { regs: regs.length, rated: rated.length, score: round(sum, 2), avg: rated.length ? round(sum / rated.length, 2) : null };
@@ -79,6 +110,11 @@
     var base = state.team ? totals(original(state.team.id)) : null;
     var per = cap != null ? cap / D.rosterSize : null;
     var lv = levelFor(t.avg);
+    var c = compliance(state.entries, t.score, cap, state.team);
+    state.flags = c.flags;
+    var goalies = state.entries.filter(function (e) { return !e.sub && info(e).goalie; }).length;
+    var r = state.team && state.team.rules;
+    var ruleText = [cap != null ? 'cap ' + f2(cap) : null, r && r.mx != null ? 'highest rating ' + f2(r.mx) : null, r && r.tr != null && r.mt != null ? 'at most ' + r.mt + ' over ' + f2(r.tr) : null].filter(Boolean).join(' · ');
     var head = state.team ? esc(state.team.name) + (state.team.division ? ' · ' + esc(state.team.division) : '') : 'Custom roster';
     $('rb-print-team').textContent = state.team ? state.team.name : 'Custom roster';
     $('rb-summary').innerHTML =
@@ -89,15 +125,17 @@
       '</div>' +
       '<p class="small muted rb-notes">' +
         (cap == null ? 'No cap for this league. ' : st.over > 0 ? '<strong>' + f2(st.over) + ' over</strong> the ' + f2(cap) + ' cap. ' : f2(-st.over) + ' under the ' + f2(cap) + ' cap. ') +
-        t.regs + ' regular player' + (t.regs === 1 ? '' : 's') + ' (' + t.rated + ' rated)' + (t.regs > D.rosterSize ? ', more than the ' + D.rosterSize + ' a cap is based on' : '') + '. ' +
+        t.regs + ' regular player' + (t.regs === 1 ? '' : 's') + ' (' + t.rated + ' rated)' + (goalies ? ', ' + goalies + ' goalie' + (goalies === 1 ? '' : 's') + ' not counted' : '') + (t.regs > D.rosterSize ? ', more than the ' + D.rosterSize + ' a cap is based on' : '') + '. ' +
         (base ? 'Score ' + delta(t.score, base.score) + ' · Avg ' + delta(t.avg, base.avg) : '') +
-      '</p>';
+      '</p>' +
+      (c.hasRules ? '<div class="compliance ' + (c.issues.length ? 'cp-out' : 'cp-ok') + '"><p class="cp-head"><strong>' + (c.issues.length ? '✕ Out of compliance' : '✓ In compliance') + '</strong> <span class="small muted">League rules: ' + esc(ruleText) + '.</span></p>' +
+        (c.issues.length ? '<ul class="cp-issues">' + c.issues.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>' : '');
   }
 
   function renderRows() {
     var rows = state.entries.slice().sort(function (a, b) {
       var ia = info(a), ib = info(b);
-      return (a.sub - b.sub) || ((ib.rating == null ? -1 : ib.rating) - (ia.rating == null ? -1 : ia.rating)) || ia.name.localeCompare(ib.name);
+      return (a.sub - b.sub) || (ia.goalie - ib.goalie) || ((ib.rating == null ? -1 : ib.rating) - (ia.rating == null ? -1 : ia.rating)) || ia.name.localeCompare(ib.name);
     });
     if (!rows.length) {
       $('rb-rows').innerHTML = '<tr><td colspan="5" class="muted">No players yet. Choose a team above, or add players below.</td></tr>';
@@ -105,7 +143,13 @@
       $('rb-rows').innerHTML = rows.map(function (e) {
         var i = info(e);
         var change = e.orig ? '' : e.id != null ? '<span class="tag tag-approved">Added</span>' : '<span class="tag tag-warn">Hypothetical</span>';
-        return '<tr class="' + (e.sub ? 'row-muted' : '') + '">' +
+        var fl = (state.flags || {})[e.key];
+        var rr = state.team && state.team.rules;
+        if (i.goalie) change += ' <span class="tag tag-goalie">Goalie</span>';
+        if (fl === 'over-max') change += ' <span class="tag tag-rejected">Over max rating</span>';
+        else if (fl === 'over-top') change += ' <span class="tag tag-warn">Over ' + f2(rr.tr) + '</span>';
+        else if (fl === 'exempt') change += ' <span class="tag tag-approved">Exception</span>';
+        return '<tr class="' + (e.sub || i.goalie ? 'row-muted' : '') + '">' +
           '<td class="num">' + esc(e.jersey || '') + '</td>' +
           '<td>' + esc(i.name) + ' ' + change + '</td>' +
           '<td class="num rb-rating">' + f2(i.rating) + ' ' + badge(i.level) + '</td>' +

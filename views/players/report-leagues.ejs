@@ -26,6 +26,8 @@
         <span class="small muted">teams by status</span>
       </span>
       <% } %>
+      <% const outCount = l.teams.filter(function (t) { return !t.compliance.ok; }).length; %>
+      <% if (l.cap !== null || l.rules) { %><span class="league-meta"><span class="compliance-pill <%= outCount ? 'cp-out' : 'cp-ok' %>"><%= outCount ? `✕ ${outCount} team${outCount === 1 ? '' : 's'} out of compliance` : '✓ All teams in compliance' %></span></span><% } %>
     </a>
   <% }) %>
 </div>

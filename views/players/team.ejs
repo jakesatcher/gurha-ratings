@@ -27,11 +27,50 @@
   <% if (currentUser.canRate) { %><div><span class="sb-num"><%= ratedByMe %></span><span class="sb-label">By you</span></div><% } %>
 </div>
 
+<section class="card" id="compliance">
+  <div class="team-figures">
+    <%- include('../partials/team-score', { s: score }) %>
+    <%- include('../partials/team-avg', { s: score }) %>
+    <span class="small muted"><%= score.counted %> counted<%= score.goalies ? ` · ${score.goalies} goalie${score.goalies === 1 ? '' : 's'} not counted` : '' %></span>
+  </div>
+  <%- include('../partials/compliance', { c: compliance, rules: rules, score: score }) %>
+  <% if (exceptions.size) { %>
+    <h3 class="small">Exceptions</h3>
+    <ul class="list small">
+      <% exceptions.forEach(function (e, pid) { const ep = players.find(function (x) { return x.id === pid; }); %>
+        <li><strong><%= ep ? `${ep.first_name} ${ep.last_name}` : `Player ${pid}` %></strong> — <%= e.reason %> <span class="muted">(<%= e.created_by_name || 'an admin' %>, <%= fmtDate(e.created_at) %>)</span>
+          <% if (currentUser.role === 'admin') { %>
+            <form method="post" action="/admin/teams/<%= team.id %>/exceptions" class="inline" data-confirm="Remove this exception?">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="action" value="remove"><input type="hidden" name="player_id" value="<%= pid %>">
+              <button class="btn btn-small" type="submit">Remove</button>
+            </form><% } %></li>
+      <% }) %>
+    </ul>
+  <% } %>
+  <% if (currentUser.role === 'admin') { const choices = players.filter(function (p) { return !p.team_is_sub && !goalieIds.has(p.id) && !exceptions.has(p.id); }); %>
+    <% if (choices.length) { %>
+      <details class="reply-box">
+        <summary class="btn btn-small">Add an exception</summary>
+        <form method="post" action="/admin/teams/<%= team.id %>/exceptions" class="inline-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="action" value="add">
+          <select name="player_id" aria-label="Player" required>
+            <% choices.forEach(function (p) { const sp = summaries.get(p.id); %><option value="<%= p.id %>"><%= p.last_name %>, <%= p.first_name %><%= sp.avgOverall !== null ? ` (${fmt(sp.avgOverall)})` : '' %></option><% }) %>
+          </select>
+          <input name="reason" maxlength="500" required placeholder="Reason, e.g. Approved by the board 12/1" aria-label="Reason">
+          <button class="btn btn-small" type="submit">Add exception</button>
+        </form>
+        <p class="small muted">An exception exempts the player from the highest-rating and players-over-threshold rules on <%= team.name %>. Their points still count toward the team.</p>
+      </details>
+    <% } %>
+  <% } %>
+  <% if (currentUser.role === 'admin') { %><p class="small muted">Set the league's rules on <a href="/reports/leagues/<%= team.division ? encodeURIComponent(team.division) : '_none' %>">its Teams page</a>. Mark goalies by setting the player's position to Goalie.</p><% } %>
+</section>
+
 <% const regulars = players.filter(function (p) { return !p.team_is_sub; }); const subs = players.filter(function (p) { return p.team_is_sub && !p.added_by; }); const added = players.filter(function (p) { return p.team_is_sub && p.added_by; }); %>
 <% if (!players.length) { %><div class="card center"><p>No players on this team yet.</p></div><% } %>
 <ul class="player-list">
   <% regulars.forEach(function (p) { %>
-    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null }) %>
+    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, editHref: canManageRoster ? `/teams/${team.id}/roster/${p.id}/edit` : null, goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>
   <% }) %>
 </ul>
 <% if (subs.length) { %>

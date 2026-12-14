@@ -135,6 +135,7 @@ router.get('/teams/:id', requireAuth, async (req, res) => {
   res.render('players/team', {
     title: team.name,
     team,
+    ...(await teamCheck(team, players, summaries)),
     captains: await db.many(`SELECT id, name, email FROM users WHERE role = 'captain' AND captain_team_id = $1 ORDER BY lower(name)`, [team.id]),
     canManageRoster: require('./captains').canManage(req.user, team),
     leagueHref: `/leagues/${leagueKey(team.division)}`,
@@ -428,18 +429,43 @@ router.post('/players/:id/rate', requireRater, async (req, res) => {
 
 // ---------- Teams tab: league → team → team summary (with Score vs allowed points) ----------
 
-// Adds score / cap / status to each team in each league.
-function withScores(data, caps) {
+// Adds score / cap / status and rule compliance to each team in each league.
+async function withScores(data, seasonId) {
+  const [caps, rules, exceptions] = await Promise.all([TS.capsFor(seasonId), TS.rulesFor(seasonId), TS.exceptionsFor(seasonId)]);
   for (const l of data.leagues) {
     l.capInfo = caps(l.division);
     l.cap = l.capInfo ? l.capInfo.cap : null;
+    l.rules = rules(l.division);
     for (const t of l.teams) {
       const isSub = (p) => !p.memberships.some((m) => m.team_id === t.id && !m.is_sub);
-      Object.assign(t, TS.teamScore(t.members, data.summaries, isSub));
+      const isGoalie = (p) => p.memberships.some((m) => m.team_id === t.id && !m.is_sub && TS.isGoaliePosition(m.position));
+      t.goalieIds = new Set(t.members.filter(isGoalie).map((p) => p.id));
+      t.exceptions = exceptions(t.id);
+      Object.assign(t, TS.teamScore(t.members, data.summaries, isSub, isGoalie));
       Object.assign(t, { cap: l.cap }, TS.capStatus(t.score, l.cap));
+      t.compliance = TS.compliance({ players: t.members, summaries: data.summaries, isSub, isGoalie, exceptions: t.exceptions, rules: l.rules, score: t.score, cap: l.cap });
     }
   }
   return data;
+}
+
+// One team's roster (from roster.teamRoster) checked against its league: score, cap and compliance.
+async function teamCheck(team, players, summaries) {
+  const [caps, rules, exceptions] = await Promise.all([TS.capsFor(team.season_id), TS.rulesFor(team.season_id), TS.exceptionsFor(team.season_id)]);
+  const capInfo = caps(team.division);
+  const cap = capInfo ? capInfo.cap : null;
+  const isSub = (p) => p.team_is_sub;
+  const isGoalie = (p) => !p.team_is_sub && TS.isGoaliePosition(p.team_position);
+  const score = TS.teamScore(players, summaries, isSub, isGoalie);
+  const ex = exceptions(team.id);
+  const leagueRules = rules(team.division);
+  return {
+    score: { ...score, cap, capInfo, ...TS.capStatus(score.score, cap) },
+    rules: leagueRules,
+    exceptions: ex,
+    goalieIds: new Set(players.filter(isGoalie).map((p) => p.id)),
+    compliance: TS.compliance({ players, summaries, isSub, isGoalie, exceptions: ex, rules: leagueRules, score: score.score, cap }),
+  };
 }
 
 router.get('/reports/teams', requireAuth, async (req, res) => {
@@ -453,25 +479,22 @@ router.get('/reports/teams', requireAuth, async (req, res) => {
     }
     const players = await roster.teamRoster(team.id);
     const summaries = await R.summariesForPlayers(players, req.season.id);
-    const capInfo = (await TS.capsFor(req.season.id))(team.division);
-    const cap = capInfo ? capInfo.cap : null;
-    const score = TS.teamScore(players, summaries, (p) => p.team_is_sub);
     return res.render('players/team-report', {
       title: `${team.name} summary`,
       team,
       players,
       summaries,
-      score: { ...score, cap, capInfo, ...TS.capStatus(score.score, cap) },
+      ...(await teamCheck(team, players, summaries)),
       leagueHref: `/reports/leagues/${leagueKey(team.division)}`,
     });
   }
-  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
+  const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
   res.render('players/report-leagues', { title: 'Teams', ...data });
 });
 
 router.get('/reports/leagues/:key', requireAuth, async (req, res) => {
   if (!req.season) return noSeason(req, res);
-  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
+  const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
   const league = data.leagues.find((l) => l.key === leagueKey(req.params.key === NO_LEAGUE ? null : req.params.key));
   if (!league) return res.status(404).render('error', { title: 'Not found', message: `That league isn't in ${req.season.name}.` });
   res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE });
@@ -488,7 +511,7 @@ const jerseySort = (j) => {
 // its points total (the team Score, against the cap) and its average per player. Scope with
 // ?league=<key> or ?team=<id>.
 async function exportRows(req) {
-  const data = withScores(await browseData(req.season, req.user.id), await TS.capsFor(req.season.id));
+  const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
   const teamId = Number(req.query.team) || null;
   const leagueParam = req.query.league ? String(req.query.league) : null;
   const rows = [];
@@ -499,15 +522,18 @@ async function exportRows(req) {
       const spots = t.members.map((p) => {
         const regular = p.memberships.find((m) => m.team_id === t.id && !m.is_sub);
         const spot = regular || p.memberships.find((m) => m.team_id === t.id);
-        return { p, jersey: spot.jersey_number, sub: !regular };
+        return { p, jersey: spot.jersey_number, sub: !regular, goalie: t.goalieIds.has(p.id) };
       });
       spots.sort((a, b) => a.sub - b.sub || jerseySort(a.jersey) - jerseySort(b.jersey) || a.p.last_name.localeCompare(b.p.last_name));
-      for (const { p, jersey, sub } of spots) {
+      for (const { p, jersey, sub, goalie } of spots) {
         const s = data.summaries.get(p.id);
+        const flag = t.compliance.flags.get(p.id);
         rows.push({
           league: l.division || 'No league',
           team: t.name,
-          player: `${p.last_name}, ${p.first_name}${p.added_by ? ' (Added)' : sub ? ' (Sub)' : ''}`,
+          player: `${p.last_name}, ${p.first_name}${p.added_by ? ' (Added)' : sub ? ' (Sub)' : goalie ? ' (Goalie)' : ''}${flag === 'exempt' ? ' (Exception)' : flag === 'over-max' ? ' (Over max rating)' : ''}`,
+          goalie,
+          flag,
           number: jersey || '',
           rating: s.avgOverall,
           level: s.level,
@@ -518,6 +544,7 @@ async function exportRows(req) {
       const base = { league: l.division || 'No league', team: t.name, number: '', overridden: false, summary: true };
       rows.push({ ...base, player: 'Team points total', rating: t.score, level: t.cap !== null ? `Cap ${t.cap.toFixed(2)}${t.over > 0 ? ` (${t.over.toFixed(2)} over)` : ''}` : null, status: t.status });
       rows.push({ ...base, player: 'Average per player', rating: t.avgPerPlayer, level: t.avgPerPlayer !== null ? levels.levelForScore(t.avgPerPlayer) : null });
+      rows.push({ ...base, player: 'Compliance', rating: null, level: !t.compliance.hasRules ? 'No rules set' : t.compliance.ok ? 'OK' : `Out of compliance: ${t.compliance.issues.join(' ')}`, compliance: t.compliance.ok ? 'ok' : 'out' });
     }
   }
   if (!teamId && !leagueParam) {

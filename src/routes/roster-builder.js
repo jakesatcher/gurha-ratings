@@ -20,10 +20,12 @@ const MAX_ENTRIES = 80;
 // Everything the page needs for the selected season: teams (with caps) and every active player's
 // final rating and team spots.
 async function seasonModel(season) {
-  const [players, teams, caps] = await Promise.all([
+  const [players, teams, caps, rules, exceptions] = await Promise.all([
     roster.searchRoster(season.id),
     roster.seasonTeams(season.id),
     TS.capsFor(season.id),
+    TS.rulesFor(season.id),
+    TS.exceptionsFor(season.id),
   ]);
   const summaries = await R.summariesForPlayers(players, season.id);
   return {
@@ -31,7 +33,12 @@ async function seasonModel(season) {
     summaries,
     teams: teams.map((t) => {
       const c = caps(t.division);
-      return { id: t.id, name: t.name, division: t.division || null, cap: c ? c.cap : null };
+      const r = rules(t.division);
+      return {
+        id: t.id, name: t.name, division: t.division || null, cap: c ? c.cap : null,
+        rules: r ? { mx: r.maxRating, tr: r.topRating, mt: r.maxTop } : null,
+        ex: [...exceptions(t.id).keys()],
+      };
     }),
   };
 }
@@ -58,7 +65,8 @@ router.get('/roster-builder', requireAuth, async (req, res) => {
         n: playerName(p),
         r: s.avgOverall,
         lv: s.level,
-        t: p.memberships.filter((m) => m.team_id).map((m) => [m.team_id, m.jersey_number || '', m.is_sub ? 1 : 0]),
+        t: p.memberships.filter((m) => m.team_id).map((m) => [m.team_id, m.jersey_number || '', m.is_sub ? 1 : 0, TS.isGoaliePosition(m.position) ? 1 : 0]),
+        g: TS.isGoaliePosition(p.position) ? 1 : 0,
       };
     }),
     start: start ? start.id : null,
@@ -102,23 +110,36 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
       if (!p || seen.has(p.id)) continue;
       seen.add(p.id);
       const s = summaries.get(p.id);
-      rows.push({ name: playerName(p), jersey, sub, change: onTeam(p) ? 'On roster' : 'Added', rating: s.avgOverall, level: s.level });
+      const spot = team ? p.memberships.find((m) => m.team_id === team.id) : null;
+      const goalie = TS.isGoaliePosition(spot ? spot.position : p.position);
+      rows.push({ p, name: playerName(p), jersey, sub, goalie, change: onTeam(p) ? 'On roster' : 'Added', rating: s.avgOverall, level: s.level });
     } else {
       const g = levels.gradeByKey(String(e.grade || ''));
       if (!g) continue;
-      rows.push({ name: clean(e.name, 60) || 'New player', jersey, sub, change: 'Hypothetical', rating: g.points, level: g.level });
+      rows.push({ p: { id: `h${rows.length}`, first_name: clean(e.name, 60) || 'New player', last_name: '(hypothetical)' }, name: clean(e.name, 60) || 'New player', jersey, sub, goalie: false, change: 'Hypothetical', rating: g.points, level: g.level });
     }
   }
   const removed = (Array.isArray(model.removed) ? model.removed : []).slice(0, MAX_ENTRIES)
     .map((id) => byId.get(Number(id))).filter((p) => p && !seen.has(p.id));
 
-  const regulars = rows.filter((r) => !r.sub);
+  const regulars = rows.filter((r) => !r.sub && !r.goalie);
   const rated = regulars.filter((r) => r.rating !== null);
   const total = rated.reduce((sum, r) => sum + r.rating, 0);
   const score = levels.roundHalfUp(total, 2);
   const avg = rated.length ? levels.roundHalfUp(total / rated.length, 2) : null;
   const cap = team ? team.cap : null;
   const { over } = TS.capStatus(score, cap);
+  const ruleSet = team && team.rules ? { maxRating: team.rules.mx, topRating: team.rules.tr, maxTop: team.rules.mt } : null;
+  const check = TS.compliance({
+    players: rows.map((r) => r.p),
+    summaries: new Map(rows.map((r) => [r.p.id, { avgOverall: r.rating }])),
+    isSub: (p) => rows.find((r) => r.p === p).sub,
+    isGoalie: (p) => rows.find((r) => r.p === p).goalie,
+    exceptions: new Map((team ? team.ex : []).map((pid) => [pid, true])),
+    rules: ruleSet,
+    score,
+    cap,
+  });
   const f2 = (n) => (n === null || n === undefined ? '' : Number(n).toFixed(2));
   const teamName = team ? team.name : 'Custom roster';
   const league = team ? team.division || '' : '';
@@ -127,7 +148,11 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
     ['Roster model (not an official roster)', `${req.season.name}`, teamName, league],
     [],
     ['Team', 'Player', 'Number', 'Role', 'Change', 'Rating', 'Level'],
-    ...rows.map((r) => [teamName, r.name, r.jersey, r.sub ? 'Sub' : 'Regular', r.change, f2(r.rating), r.level || '']),
+    ...rows.map((r) => {
+      const flag = check.flags.get(r.p.id);
+      const note = flag === 'over-max' ? ' (over max rating)' : flag === 'exempt' ? ' (exception)' : '';
+      return [teamName, r.name + note, r.jersey, r.sub ? 'Sub' : r.goalie ? 'Goalie' : 'Regular', r.change, f2(r.rating), r.level || ''];
+    }),
     ...removed.map((p) => {
       const s = summaries.get(p.id);
       return [teamName, playerName(p), '', 'Not counted', 'Removed', f2(s.avgOverall), s.level || ''];
@@ -135,6 +160,7 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
     [],
     [teamName, 'Team points total', '', `${regulars.length} regulars`, cap !== null ? `Cap ${f2(cap)}${over > 0 ? ` (${f2(over)} over)` : ` (${f2(-over)} under)`}` : 'No cap', f2(score), ''],
     [teamName, 'Average per player', '', `${rated.length} rated`, cap !== null ? `Cap share ${f2(cap / TS.ROSTER_SIZE)}` : '', f2(avg), avg !== null ? levels.levelForScore(avg) : ''],
+    [teamName, 'Compliance', '', '', !check.hasRules ? 'No rules set' : check.ok ? 'OK' : `Out of compliance: ${check.issues.join(' ')}`, '', ''],
   ]);
   const fileName = `gurha-roster-model-${teamName}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   res.set('Content-Type', 'text/csv; charset=utf-8');

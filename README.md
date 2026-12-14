@@ -25,6 +25,20 @@ Approved raters search for players and score them using the official **GURHA Pla
 
 **Send feedback or a suggestion** in every page's footer (`/feedback`, open to everyone) takes a name, email, kind (idea, problem, question, other) and message, and remembers which page it was sent from. Each message emails every admin who has notifications on (the same setting as access-request emails), with Reply-To set to the sender so a plain email reply also works. Admins answer from **Admin → Feedback** (`/admin/feedback`): the reply is emailed to the sender from the site's address (Reply-To the admin), kept with the message, and can close it; closed items can be reopened. Signed-in users see their own feedback and the replies on `/feedback`. Spam protection: rate limit, hidden honeypot field, and HTML/script is refused.
 
+### League rules, compliance and goalies
+
+Each league has rules for the season, set by admins on the league's Teams page (**Teams → league → League rules**):
+
+- **Points cap**, entered per player and multiplied by the roster size (17): e.g. 2.75 → 46.75 per team. Blank uses the automatic cap (17 × the middle points of the league's level).
+- **Highest rating allowed**: no regular player may be rated above it (e.g. 5.00).
+- **Players allowed over a rating**: e.g. at most 2 players rated over 4.00.
+
+Every team is checked against them: the team page, team summary and league cards show **In compliance** or **Out of compliance** with each problem spelled out ("Ace Smith is rated 6.00, above the highest rating allowed (5.00)", "3 players are rated over 4.00; 2 are allowed", "Team points … over the cap"), players are tagged *Over max rating* or *Over 4.00*, and the Teams overview counts teams out of compliance per league. Exports add a *Compliance* row per team; the roster builder checks the model live and adds it to its CSV. Only rated regular players are checked (not subs or goalies).
+
+**Exceptions**: an admin can exempt a player on a team from the two rating rules, with a reason (team page → *Add an exception*). The player is tagged *Exception*; their points still count toward the team. Exceptions are audited and follow the player through a merge.
+
+**Goalies** (position G on the team's roster spot) are tagged *Goalie* and left out of the team's points total, average per player and the rules. Set the position from the admin player form or the import.
+
 ### Roster builder
 
 **Roster builder** in the main menu (signed-in users) is a modeling tool. Pick a team to start from its real roster (a captain starts on their own team), then remove players, add any player in the season by name, or add a hypothetical player at a chosen level, and mark players as subs. The Score (against the league's cap) and the average per player update as you go, with the change from the real roster. Nothing is saved and no roster changes. **Print** gives a clean sheet marked "not an official roster"; **Download CSV** (`POST /roster-builder/export.csv`) exports the model with the ratings looked up again on the server, the removed players, and the team totals.

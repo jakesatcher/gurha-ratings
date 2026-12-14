@@ -85,10 +85,13 @@
   <h2>Teams, scores and caps</h2>
   <ul>
     <li><strong>Teams</strong> in the menu lists every league, then each team as a card.</li>
-    <li><strong>Score</strong> is the sum of the regular players' final ratings, shown against the league's <strong>cap</strong> (<%= rosterSize %> × the middle points of the league's level). Subs don't count, and unrated players count as 0.
+    <li><strong>Score</strong> is the sum of the regular players' final ratings, shown against the league's <strong>cap</strong> (<%= rosterSize %> × a points-per-player figure the league sets, or by default the middle points of the league's level). Subs and goalies don't count, and unrated players count as 0.
       The color shows where the team stands: <span class="team-score score-green"><strong>green</strong></span> at or under, <span class="team-score score-yellow"><strong>yellow</strong></span> up to 5 over, <span class="team-score score-orange"><strong>orange</strong></span> 5–10 over, <span class="team-score score-red"><strong>red</strong></span> more than 10 over.</li>
     <li><strong>Avg / player</strong> is the average of the rated regular players, shown against the cap's share per player (cap ÷ <%= rosterSize %>).</li>
-    <li>Open a team card for its summary: every player, their rating and level, and the team's totals.</li>
+    <li><strong>League rules:</strong> besides the cap, a league can set the <strong>highest rating allowed</strong> for a player and <strong>how many players may be rated over</strong> a set rating (e.g. at most 2 players over 4.00). Each team shows <strong>✓ In compliance</strong> or <strong>✕ Out of compliance</strong> with what's wrong, and the players involved are tagged <em>Over max rating</em> or <em>Over 4.00</em>.</li>
+    <li><strong>Exceptions:</strong> the league's admins can exempt a player from the rating rules (for example, approved by the board). They're tagged <em>Exception</em> and still count toward the team's points.</li>
+    <li><strong>Goalies</strong> are tagged <em>Goalie</em> and don't count toward the team's points, average or rules.</li>
+    <li>Open a team card for its summary: every player, their rating and level, the team's totals and its compliance.</li>
   </ul>
 </section>
 
@@ -133,7 +136,7 @@
     <li><strong>Add</strong> anyone in the season: type at least two letters of their name under <strong>Find a player</strong> and click them. Their current team is shown so you pick the right person.</li>
     <li><strong>Add a hypothetical player</strong> (someone not rated or not listed yet): give an optional name and pick a level, e.g. "C2 Medium (8)".</li>
     <li>Tick <strong>Sub</strong> for anyone who would only sub. Subs don't count toward the Score.</li>
-    <li>Watch the <strong>Score</strong> and <strong>Avg / player</strong> at the top. They update as you go, with how far you are under or over the cap and the change from the real roster.</li>
+    <li>Watch the <strong>Score</strong> and <strong>Avg / player</strong> at the top. They update as you go, with how far you are under or over the cap and the change from the real roster. Below them, the model is checked against the league's rules, so you can see whether a roster would be <strong>in compliance</strong> before you make a change. Goalies don't count.</li>
     <li><strong>Reset to the real roster</strong> starts over. Nothing is saved when you leave the page, so print or download first if you want to keep a model.</li>
   </ol>
 </section>

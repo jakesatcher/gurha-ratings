@@ -426,6 +426,102 @@ router.post('/players/:id/delete', async (req, res) => {
 // Appeals moved to /reviews (raters and admins); old admin links still work.
 router.get(['/contests', '/appeals'], (req, res) => res.redirect(301, '/reviews/appeals'));
 
+// A league's roster rules for the season: the points cap (entered per player; the team cap is that
+// × the roster size), the highest rating allowed, and how many players may be rated over a threshold.
+// Blank fields clear that rule.
+router.post('/league-rules', async (req, res) => {
+  const division = String(req.body.division || '').slice(0, 200);
+  const leagueUrl = `/reports/leagues/${division ? encodeURIComponent(division) : '_none'}`;
+  if (!req.season) return res.redirect('/reports/teams');
+  const errors = [];
+  const num = (field, label, { max = 20, int = false } = {}) => {
+    const raw = String(req.body[field] === undefined ? '' : req.body[field]).trim().replace(',', '.');
+    if (raw === '') return null;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > max || (int && !Number.isInteger(n)) || !/^\d+(\.\d{1,2})?$/.test(raw)) {
+      errors.push(`${label} must be ${int ? 'a whole number' : 'a number'} from 0 to ${max}.`);
+      return null;
+    }
+    return n;
+  };
+  const perPlayer = num('cap_per_player', 'Points cap per player');
+  const maxRating = num('max_rating', 'Highest rating allowed');
+  const topRating = num('top_rating', 'The rating threshold');
+  const maxTop = num('max_top', 'Players allowed over the threshold', { max: 99, int: true });
+  if ((topRating === null) !== (maxTop === null) && !errors.length) errors.push('Give both the rating threshold and how many players may be over it, or leave both blank.');
+  if (maxRating !== null && topRating !== null && topRating > maxRating) errors.push('The threshold should be at or below the highest rating allowed.');
+  if (errors.length) {
+    req.flash('error', errors.join(' '));
+    return res.redirect(leagueUrl);
+  }
+  const TS = require('../lib/teamscore');
+  const cap = perPlayer === null ? null : Math.round(perPlayer * TS.ROSTER_SIZE * 100) / 100;
+  await db.tx(async (c) => {
+    if (cap === null) await c.query('DELETE FROM league_caps WHERE season_id = $1 AND division = $2', [req.season.id, division]);
+    else {
+      await c.query(
+        `INSERT INTO league_caps (season_id, division, max_points, updated_by) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (season_id, division) DO UPDATE SET max_points = EXCLUDED.max_points, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [req.season.id, division, cap, req.user.id]
+      );
+    }
+    if (maxRating === null && topRating === null) await c.query('DELETE FROM league_rules WHERE season_id = $1 AND division = $2', [req.season.id, division]);
+    else {
+      await c.query(
+        `INSERT INTO league_rules (season_id, division, max_rating, top_rating, max_top, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (season_id, division) DO UPDATE SET max_rating = EXCLUDED.max_rating, top_rating = EXCLUDED.top_rating,
+                max_top = EXCLUDED.max_top, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+        [req.season.id, division, maxRating, topRating, maxTop, req.user.id]
+      );
+    }
+    await audit(req.user.id, 'league_rules_set', 'season', req.season.id, { division, cap_per_player: perPlayer, cap, max_rating: maxRating, top_rating: topRating, max_top: maxTop }, c);
+  });
+  const parts = [
+    cap === null ? 'automatic points cap' : `points cap ${cap.toFixed(2)} (${TS.ROSTER_SIZE} × ${perPlayer})`,
+    maxRating === null ? null : `highest rating ${maxRating.toFixed(2)}`,
+    topRating === null ? null : `at most ${maxTop} over ${topRating.toFixed(2)}`,
+  ].filter(Boolean);
+  req.flash('success', `${division || 'No league'} rules for ${req.season.name}: ${parts.join(', ')}.`);
+  res.redirect(leagueUrl);
+});
+
+// Exempt a player on a team from the league's rating rules (with a reason), or remove the exemption.
+router.post('/teams/:id/exceptions', async (req, res) => {
+  const team = await db.one('SELECT * FROM teams WHERE id = $1', [id(req)]);
+  if (!team) return res.redirect('/reports/teams');
+  const back = `/teams/${team.id}#compliance`;
+  const playerId = Number(req.body.player_id) || 0;
+  const onTeam = await db.one(
+    `SELECT p.id, p.first_name, p.last_name FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id
+      WHERE tr.team_id = $1 AND p.id = $2 LIMIT 1`,
+    [team.id, playerId]
+  );
+  if (!onTeam) {
+    req.flash('error', `Choose a player on ${team.name}.`);
+    return res.redirect(back);
+  }
+  const who = `${onTeam.first_name} ${onTeam.last_name}`;
+  if (req.body.action === 'remove') {
+    await db.query('DELETE FROM team_exceptions WHERE team_id = $1 AND player_id = $2', [team.id, playerId]);
+    await audit(req.user.id, 'team_exception_removed', 'player', playerId, { team: team.name, team_id: team.id });
+    req.flash('success', `${who} is no longer an exception on ${team.name}.`);
+    return res.redirect(back);
+  }
+  const reason = String(req.body.reason || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (reason.length < 3) {
+    req.flash('error', 'Give a reason for the exception (e.g. "Approved by the board, 12/1").');
+    return res.redirect(back);
+  }
+  await db.query(
+    `INSERT INTO team_exceptions (team_id, player_id, reason, created_by) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (team_id, player_id) DO UPDATE SET reason = EXCLUDED.reason, created_by = EXCLUDED.created_by, created_at = now()`,
+    [team.id, playerId, reason, req.user.id]
+  );
+  await audit(req.user.id, 'team_exception_set', 'player', playerId, { team: team.name, team_id: team.id, reason });
+  req.flash('success', `${who} is now an exception on ${team.name}: exempt from the league's rating rules.`);
+  res.redirect(back);
+});
+
 // Allowed points for teams in a league this season (blank clears it).
 router.post('/league-caps', async (req, res) => {
   const division = String(req.body.division || '').slice(0, 200);

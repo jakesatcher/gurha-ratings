@@ -20,18 +20,18 @@
     <thead><tr><th>League</th><th>Team</th><th>Player</th><th class="num">Number</th><th class="num">Rating</th><th>Level</th></tr></thead>
     <tbody>
       <% let prevTeam = null; rows.forEach(function (r) { const newTeam = `${r.league}|${r.team}` !== prevTeam; prevTeam = `${r.league}|${r.team}`; %>
-        <tr class="<%= newTeam ? 'team-start' : '' %><%= r.summary ? ' export-total' : '' %>">
+        <tr class="<%= newTeam ? 'team-start' : '' %><%= r.summary ? ' export-total' : '' %><%= r.compliance === 'out' ? ' export-out' : '' %><%= r.flag === 'over-max' ? ' export-flag' : '' %>">
           <td><%= newTeam ? r.league : '' %></td>
           <td><%= newTeam ? r.team : '' %></td>
           <td><%= r.player %></td>
           <td class="num"><%= r.number %></td>
-          <td class="num"><%= r.rating === null ? '—' : fmt(r.rating) %></td>
+          <td class="num"><%= r.compliance ? '' : r.rating === null ? '—' : fmt(r.rating) %></td>
           <td><%= r.level ? r.level + (r.overridden ? ' *' : '') : '—' %></td>
         </tr>
       <% }) %>
     </tbody>
   </table>
-  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Rating assigned by a reviewer (appeal or rating request) or level set by an admin. — not rated yet. Team points total is the sum of the regular players' ratings (subs don't count; unrated players count 0); average per player is over rated regular players.</p>
+  <p class="small muted">Rating is the average of all raters' points (0–<%= levels.MAX_POINTS %>). * Rating assigned by a reviewer (appeal or rating request) or level set by an admin. — not rated yet. Team points total is the sum of the regular players' ratings (subs and goalies don't count; unrated players count 0); average per player is over rated regular players, not goalies. Compliance checks the league's cap and rating rules; players marked (Exception) are exempt from the rating rules.</p>
   <% } %>
 </section>
 <%- include('../partials/foot') %>
