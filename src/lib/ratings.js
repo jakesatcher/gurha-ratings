@@ -239,9 +239,55 @@ function summarize(allRatings, categories, player = {}) {
   };
 }
 
+// Ratings carry over from season to season: a player with no carried rating recorded for this season
+// gets their latest final rating from an earlier season (assigned, raters' average or carried there),
+// set on the row as carried_points / carried_from_name. It only counts while the player has no rating
+// (or assigned rating) of their own this season. Mutates and returns the rows.
+async function fillCarried(players, seasonId) {
+  const need = players.filter((p) => p && (p.carried_points === null || p.carried_points === undefined));
+  if (!need.length || !seasonId) return players;
+  const earlier = await db.many(
+    `SELECT s.id, s.name FROM seasons s, seasons cur
+      WHERE cur.id = $1 AND (coalesce(s.start_date, s.created_at::date), s.id) < (coalesce(cur.start_date, cur.created_at::date), cur.id)
+      ORDER BY coalesce(s.start_date, s.created_at::date) DESC, s.id DESC`,
+    [seasonId]
+  );
+  if (!earlier.length) return players;
+  const ids = [...new Set(need.map((p) => p.id))];
+  const seasonIds = earlier.map((s) => s.id);
+  const entries = await db.many(
+    `SELECT player_id, season_id, points_override, carried_points, level_override FROM season_players
+      WHERE player_id = ANY($1::int[]) AND season_id = ANY($2::int[])`,
+    [ids, seasonIds]
+  );
+  const { ratings, categories } = await loadRatings({ playerIds: ids });
+  const entryOf = new Map(entries.map((e) => [`${e.season_id}:${e.player_id}`, e]));
+  const ratingsOf = new Map();
+  for (const r of ratings) {
+    const k = `${r.season_id}:${r.player_id}`;
+    if (!ratingsOf.has(k)) ratingsOf.set(k, []);
+    ratingsOf.get(k).push(r);
+  }
+  const found = new Map();
+  for (const pid of ids) {
+    for (const s of earlier) {
+      const k = `${s.id}:${pid}`;
+      if (!entryOf.has(k) && !ratingsOf.has(k)) continue;
+      const pts = summarize(ratingsOf.get(k) || [], categories, entryOf.get(k) || {}).avgOverall;
+      if (pts !== null && pts !== undefined) { found.set(pid, { pts, name: s.name }); break; }
+    }
+  }
+  for (const p of need) {
+    const f = found.get(p.id);
+    if (f) { p.carried_points = f.pts; p.carried_from_name = f.name; }
+  }
+  return players;
+}
+
 // players: roster rows for one season (level_override comes from the season entry).
 async function summariesForPlayers(players, seasonId) {
   if (!players.length) return new Map();
+  await fillCarried(players, seasonId);
   const { ratings, categories } = await loadRatings({ playerIds: players.map((p) => p.id), seasonId });
   const grouped = new Map(players.map((p) => [p.id, []]));
   for (const r of ratings) grouped.get(r.player_id).push(r);
@@ -266,13 +312,18 @@ async function playerHistory(playerId) {
     [playerId]
   );
   const { ratings, categories } = await loadRatings({ playerIds: [playerId] });
-  return {
-    categories,
-    seasons: entries.map((e) => ({
-      ...e,
-      summary: summarize(ratings.filter((r) => r.season_id === e.season_id), categories, e),
-    })),
-  };
+  // Oldest first, so a season with no rating of its own carries the latest earlier one.
+  let last = null;
+  const seasons = entries.slice().reverse().map((e) => {
+    if ((e.carried_points === null || e.carried_points === undefined) && last) {
+      e.carried_points = last.pts;
+      e.carried_from_name = last.name;
+    }
+    const summary = summarize(ratings.filter((r) => r.season_id === e.season_id), categories, e);
+    if (summary.avgOverall !== null) last = { pts: summary.avgOverall, name: e.season_name };
+    return { ...e, summary };
+  });
+  return { categories, seasons: seasons.reverse() };
 }
 
 module.exports = {
@@ -288,4 +339,5 @@ module.exports = {
   loadRatings,
   summarize,
   summariesForPlayers,
+  fillCarried,
 };

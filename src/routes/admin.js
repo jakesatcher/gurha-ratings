@@ -59,6 +59,7 @@ router.get('/', async (req, res) => {
   const players = req.season ? await roster.searchRoster(seasonId) : [];
   const summaries = await R.summariesForPlayers(players, seasonId);
   const flagged = players.filter((p) => summaries.get(p.id).needsReview);
+  stats.unrated = players.filter((p) => !summaries.get(p.id).rated).length; // carried-over ratings count as rated
   const weights = await db.one('SELECT coalesce(sum(weight), 0)::float AS total FROM categories WHERE active');
   res.render('admin/dashboard', {
     title: 'Admin',

@@ -1903,3 +1903,42 @@ test('season rollover: bring in rosters with carried ratings, rules and captains
     FROM season_players sp WHERE sp.season_id = $1 AND sp.player_id = $2`, [empty.id, rolly.id]);
   assert.deepStrictEqual([Number(ported.carried_points), ported.spots], [8, 1], 'carries the newest final rating; no duplicate spots');
 });
+
+test('ratings carry over automatically: a season imported without "bring in" still counts returning players as rated', async () => {
+  await h.createUser({ email: 'co-admin@test.com', name: 'Co Admin', role: 'admin' });
+  await h.createUser({ email: 'co-rater@test.com', name: 'Co Rater', role: 'rater' });
+  const admin = await h.login(app, 'co-admin@test.com');
+  const rater = await h.login(app, 'co-rater@test.com');
+  const first = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  await h.post(admin, '/admin/players', { first_name: 'Carl', last_name: 'Carry', team: 'Carriers', division: 'D3', jersey_number: '3' }, '/admin/players/new');
+  const carl = await h.db.one(`SELECT id FROM players WHERE last_name = 'Carry'`);
+  await h.post(rater, `/players/${carl.id}/rate`, fullRating({ [S]: 'D1:M' })); // 5.00
+
+  // A new season set up some other way (e.g. a SportsEngine import): the player is added with no carry recorded
+  await h.post(admin, '/admin/seasons', { name: 'Imported Season', start_date: '2099-01-01', make_current: 'on', ratings_open: 'on' }, '/admin/seasons');
+  const next = await h.db.one(`SELECT id FROM seasons WHERE name = 'Imported Season'`);
+  await h.post(admin, '/admin/players', { first_name: 'Nova', last_name: 'Newcomer', team: 'Carriers', division: 'D3' }, '/admin/players/new');
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Carriers' AND season_id = $1`, [next.id]);
+  await h.post(admin, `/teams/${team.id}/roster`, { player_id: String(carl.id), jersey_number: '3' }, `/teams/${team.id}/roster/new`);
+  const sp = await h.db.one('SELECT carried_points FROM season_players WHERE season_id = $1 AND player_id = $2', [next.id, carl.id]);
+  assert.strictEqual(sp.carried_points, null, 'nothing stored');
+
+  // Counted as rated everywhere, with last season's points
+  await h.post(admin, '/season', { season_id: String(next.id), return_to: '/players' });
+  const teamPage = (await admin.get(`/teams/${team.id}`)).text;
+  assert.match(teamPage, /<span class="sb-num">1<\/span><span class="sb-label">Rated<\/span>/);
+  assert.match(teamPage, new RegExp(`Carried over 5\\.00 from ${first.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match((await admin.get('/players')).text, /<span class="sb-num">1<\/span><span class="sb-label">Rated<\/span>/);
+  const unrated = (await admin.get('/players?status=none')).text;
+  assert.doesNotMatch(unrated, /Carry, Carl/);
+  assert.match(unrated, /Newcomer, Nova/);
+  assert.match((await admin.get(`/players/${carl.id}`)).text, /Carried over: 5\.00/);
+  assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /5\.00/);
+  const dash = (await admin.get('/admin')).text;
+  assert.match(dash, /<span class="stat-num">1<\/span><span>Players with no ratings/);
+
+  // A requested re-rating replaces it
+  await h.post(rater, '/season', { season_id: String(next.id), return_to: '/players' });
+  await h.post(rater, `/players/${carl.id}/rate`, fullRating({ season_id: String(next.id), [S]: 'C2:M' }));
+  assert.match((await admin.get(`/players/${carl.id}`)).text, /Avg score <strong>8\.00/);
+});

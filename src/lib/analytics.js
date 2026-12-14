@@ -31,7 +31,8 @@ function stats(people) {
     players: people.length,
     rated: rated.length,
     ratings,
-    wavg: ratings ? round2(rated.reduce((s, p) => s + p.a * p.c, 0) / ratings) : null,
+    // Weighted by ratings this season; a carried-over or assigned rating counts once.
+    wavg: rated.length ? round2(rated.reduce((s, p) => s + p.a * (p.c || 1), 0) / rated.reduce((s, p) => s + (p.c || 1), 0)) : null,
     avg: rated.length ? round2(rated.reduce((s, p) => s + p.a, 0) / rated.length) : null,
     levels: lv,
   };
@@ -75,7 +76,7 @@ async function compute(seasonId) {
       n: `${p.first_name} ${p.last_name}`,
       j: p.jersey_number || '',
       pos: POS[p.position] || '',
-      a: s.count || s.assigned ? s.avgOverall : null,
+      a: s.count || s.assigned || s.carried ? s.avgOverall : null,
       c: s.count,
       lv: s.rated ? s.level : '',
       spots,

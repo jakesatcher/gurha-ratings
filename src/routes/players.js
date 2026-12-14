@@ -71,7 +71,7 @@ async function browseData(season, userId) {
   const summaries = await R.summariesForPlayers(players, season.id);
   const mine = new Set(mineRows.map((r) => r.player_id));
   const stats = (list) => {
-    const rated = list.filter((p) => summaries.get(p.id).count > 0);
+    const rated = list.filter((p) => summaries.get(p.id).rated);
     const scores = rated.map((p) => summaries.get(p.id).avgOverall).filter((v) => v !== null);
     const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
     return {
@@ -131,7 +131,7 @@ router.get('/teams/:id', requireAuth, async (req, res) => {
   const mine = new Set(
     (await db.many('SELECT player_id FROM ratings WHERE rater_id = $1 AND season_id = $2', [req.user.id, req.season.id])).map((r) => r.player_id)
   );
-  const rated = players.filter((p) => summaries.get(p.id).count > 0).length;
+  const rated = players.filter((p) => summaries.get(p.id).rated).length;
   res.render('players/team', {
     title: team.name,
     team,
@@ -301,7 +301,7 @@ router.get('/players', requireAuth, async (req, res) => {
   if (filters.status === 'unrated') players = players.filter((p) => !mine.has(p.id));
   if (filters.status === 'rated') players = players.filter((p) => mine.has(p.id));
   if (filters.status === 'review') players = players.filter((p) => summaries.get(p.id).needsReview);
-  if (filters.status === 'none') players = players.filter((p) => summaries.get(p.id).count === 0);
+  if (filters.status === 'none') players = players.filter((p) => !summaries.get(p.id).rated);
   if (filters.sort === 'rating') {
     players.sort((a, b) => (summaries.get(b.id).avgOverall ?? -1) - (summaries.get(a.id).avgOverall ?? -1));
   }
@@ -319,6 +319,7 @@ router.get('/players/:id', requireAuth, async (req, res) => {
   const { ratings, categories } = req.season
     ? await R.loadRatings({ playerIds: [playerId], seasonId: req.season.id })
     : { ratings: [], categories: await R.getCategories() };
+  if (entry) await R.fillCarried([entry], req.season.id);
   const summary = R.summarize(ratings, categories, player);
   const myRating = ratings.find((r) => r.rater_id === req.user.id) || null;
   const showNames = canSeeRaterNames(req.user);

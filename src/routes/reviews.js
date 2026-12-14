@@ -57,6 +57,7 @@ async function ratingContexts(items, user, fallbackSeasonId) {
         const main = r.scores.find((x) => x.category_active);
         r.grade = main && main.gradeInfo ? main.gradeInfo : null;
       });
+      if (entry) await R.fillCarried([entry], sid);
       out.set(`${sid}:${pid}`, {
         season,
         entry,
@@ -106,6 +107,7 @@ async function assignFromReview(req, res, kind) {
   }
   const note = String(req.body.note || '').trim().slice(0, 1000) || null;
   const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId });
+  await R.fillCarried([entry], seasonId);
   const before = R.summarize(ratings, categories, entry);
   const previous = before.avgOverall;
   const resolve = req.body.resolve === 'on';

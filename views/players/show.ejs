@@ -99,7 +99,7 @@
   <% if (summary.disqualifiedCount) { %><p class="small muted"><%= summary.disqualifiedCount %> rating<%= summary.disqualifiedCount === 1 ? ' was' : 's were' %> disqualified by an admin and <%= summary.disqualifiedCount === 1 ? "isn't" : "aren't" %> counted.</p><% } %>
   <% if (summary.legacyCount) { %><p class="small muted"><%= summary.legacyCount %> older rating<%= summary.legacyCount === 1 ? ' uses' : 's use' %> the previous 0–11 scale and <%= summary.legacyCount === 1 ? "isn't" : "aren't" %> counted.<% if (isAdmin) { %> Edit to re-score on the new scale, or delete.<% } %></p><% } %>
   <% if (!summary.count) { %>
-    <p class="muted">No ratings submitted yet.</p>
+    <p class="muted"><%= summary.carried ? 'No new ratings this season. The carried-over rating above is used until the player is re-rated.' : 'No ratings submitted yet.' %></p>
   <% } else { %>
     <% if (categories.length > 1) { %><div class="bars">
       <% categories.forEach(function (c) { const v = summary.categoryAverages[c.id]; %>
