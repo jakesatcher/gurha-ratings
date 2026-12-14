@@ -1809,3 +1809,97 @@ test('adding to a roster: choose an existing player (ratings come along) or add 
   assert.strictEqual((await rater.get(`/teams/${team.id}/roster/new`)).status, 403);
   assert.strictEqual((await h.post(rater, `/teams/${team.id}/roster`, { player_id: String(pete.id) })).status, 403);
 });
+
+test('season rollover: bring in rosters with carried ratings, rules and captains; archive the old season read-only', async () => {
+  await h.createUser({ email: 'ro-admin@test.com', name: 'Ro Admin', role: 'admin' });
+  await h.createUser({ email: 'ro-rater@test.com', name: 'Ro Rater', role: 'rater' });
+  const admin = await h.login(app, 'ro-admin@test.com');
+  const rater = await h.login(app, 'ro-rater@test.com');
+  const old = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  await h.post(admin, '/admin/players', { first_name: 'Rolly', last_name: 'Over', team: 'Rollers', division: 'D3', jersey_number: '5' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Una', last_name: 'Rated', team: 'Rollers', division: 'D3', jersey_number: '6' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Gone', last_name: 'Inactive', team: 'Rollers', division: 'D3' }, '/admin/players/new');
+  const rolly = await h.db.one(`SELECT id FROM players WHERE last_name = 'Over'`);
+  const una = await h.db.one(`SELECT id FROM players WHERE last_name = 'Rated'`);
+  await h.db.query(`UPDATE players SET active = false WHERE last_name = 'Inactive'`);
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Rollers' AND season_id = $1`, [old.id]);
+  await h.post(rater, `/players/${rolly.id}/rate`, fullRating({ [S]: 'D1:M' })); // 5 points
+  await h.db.query(`UPDATE team_rosters SET position = 'D', is_sub = true WHERE team_id = $1 AND season_player_id = (SELECT id FROM season_players WHERE player_id = $2 AND season_id = $3)`, [team.id, una.id, old.id]);
+  await h.post(admin, '/admin/league-rules', { division: 'D3', roster_size: '17', cap_per_player: '2.75', max_rating: '5', top_rating: '4', max_top: '2' }, '/reports/leagues/D3');
+  await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'add', player_id: String(rolly.id), reason: 'Board approved' }, `/teams/${team.id}`);
+  const cap = await h.createUser({ email: 'ro-cap@test.com', name: 'Ro Cap', role: 'captain' });
+  await h.db.query('UPDATE users SET captain_team_id = $1 WHERE id = $2', [team.id, cap.id]);
+  const ratingsBefore = (await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE season_id = $1', [old.id])).n;
+
+  // New season from the old one, made current, old one archived
+  const create = await h.post(admin, '/admin/seasons', { name: 'Rollover Season', copy_from: String(old.id), carry_ratings: 'on', copy_rules: 'on', move_captains: 'on', archive_source: 'on', make_current: 'on', ratings_open: 'on' }, '/admin/seasons');
+  assert.strictEqual(create.status, 302);
+  const next = await h.db.one(`SELECT * FROM seasons WHERE name = 'Rollover Season'`);
+  assert.ok(next.is_current);
+  const flash = (await admin.get(create.headers.location)).text;
+  assert.match(flash, /carried over/);
+  assert.match(flash, /archived/);
+  const newTeam = await h.db.one(`SELECT id FROM teams WHERE name = 'Rollers' AND season_id = $1`, [next.id]);
+  const spots = await h.db.many(`SELECT p.last_name, tr.jersey_number, tr.position, tr.is_sub, sp.carried_points, sp.carried_from_season_id
+    FROM season_players sp JOIN players p ON p.id = sp.player_id LEFT JOIN team_rosters tr ON tr.season_player_id = sp.id
+    WHERE sp.season_id = $1 AND p.last_name IN ('Over', 'Rated', 'Inactive') ORDER BY p.last_name`, [next.id]);
+  assert.deepStrictEqual(spots.map((x) => [x.last_name, x.jersey_number, x.position, x.is_sub, x.carried_points === null ? null : Number(x.carried_points)]),
+    [['Over', '5', null, false, 5], ['Rated', '6', 'D', true, null]], 'inactive players stay behind; unrated players carry nothing');
+  assert.strictEqual(spots[0].carried_from_season_id, old.id);
+  // Rules, exception and captain came along; old ratings untouched
+  assert.ok(await h.db.one(`SELECT 1 AS x FROM league_rules WHERE season_id = $1 AND division = 'D3' AND max_rating = 5`, [next.id]));
+  assert.ok(await h.db.one(`SELECT 1 AS x FROM league_caps WHERE season_id = $1 AND division = 'D3' AND per_player = 2.75`, [next.id]));
+  assert.ok(await h.db.one(`SELECT 1 AS x FROM team_exceptions WHERE team_id = $1 AND player_id = $2`, [newTeam.id, rolly.id]));
+  assert.strictEqual((await h.db.one('SELECT captain_team_id FROM users WHERE id = $1', [cap.id])).captain_team_id, newTeam.id);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE season_id = $1', [old.id])).n, ratingsBefore);
+
+  // The carried rating counts this season until a new one comes in
+  await h.post(admin, '/season', { season_id: String(next.id), return_to: '/players' });
+  assert.match((await admin.get(`/players/${rolly.id}`)).text, /Carried over: 5\.00/);
+  assert.match((await admin.get(`/teams/${newTeam.id}`)).text, /Carried over 5\.00 from /);
+  await h.post(rater, '/season', { season_id: String(next.id), return_to: '/players' });
+  await h.post(rater, `/players/${rolly.id}/rate`, fullRating({ season_id: String(next.id), [S]: 'C2:M' }));
+  const after = (await admin.get(`/players/${rolly.id}`)).text;
+  assert.doesNotMatch(after, /Carried over: /);
+  assert.match(after, /Avg score <strong>8\.00/);
+
+  // The archived season: read-only, out of the picker, still in history
+  const archived = await h.db.one('SELECT archived_at, ratings_open FROM seasons WHERE id = $1', [old.id]);
+  assert.ok(archived.archived_at);
+  assert.strictEqual(archived.ratings_open, false);
+  const picker = (await admin.get('/players')).text.match(/<select id="season-select"[\s\S]*?<\/select>/)[0];
+  assert.doesNotMatch(picker, new RegExp(`value="${old.id}"`));
+  assert.match((await admin.get('/admin/seasons')).text, /Archived seasons \(1\)/);
+  assert.match((await admin.get(`/players/${rolly.id}`)).text, new RegExp(old.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  const oldRating = await h.db.one('SELECT id FROM ratings WHERE season_id = $1 LIMIT 1', [old.id]);
+  const blocked = [
+    await h.post(admin, `/admin/ratings/${oldRating.id}/delete`, {}),
+    await h.post(admin, `/teams/${team.id}/roster/${una.id}/position`, { position: 'G' }),
+    await h.post(admin, `/admin/teams/${team.id}/exceptions`, { action: 'remove', player_id: String(rolly.id) }),
+  ];
+  assert.deepStrictEqual(blocked.map((r) => r.status), [403, 403, 403]);
+  assert.match(blocked[0].text, /archived, so it&#39;s read-only/);
+  // Viewing the archived season, rating and rules are locked too
+  await h.post(admin, '/season', { season_id: String(old.id), return_to: '/players' });
+  assert.match((await admin.get('/players')).text, /tag-warn" title="Read-only[^"]*">Archived/);
+  assert.strictEqual((await h.post(admin, '/admin/league-rules', { division: 'D3', max_rating: '9' })).status, 403);
+  assert.strictEqual((await h.post(admin, `/players/${una.id}/rate`, fullRating({ season_id: String(old.id) }))).status, 403);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE season_id = $1', [old.id])).n, ratingsBefore);
+  // The current season can't be archived or an archived one made current; unarchiving restores it
+  await h.post(admin, `/admin/seasons/${next.id}/archive`, {}, `/admin/seasons/${next.id}`);
+  assert.strictEqual((await h.db.one('SELECT archived_at FROM seasons WHERE id = $1', [next.id])).archived_at, null);
+  await h.post(admin, `/admin/seasons/${old.id}/current`, {}, '/admin/seasons');
+  assert.strictEqual((await h.db.one('SELECT is_current FROM seasons WHERE id = $1', [old.id])).is_current, false);
+  await h.post(admin, `/admin/seasons/${old.id}/archive`, { action: 'unarchive' }, `/admin/seasons/${old.id}`);
+  assert.strictEqual((await h.db.one('SELECT archived_at FROM seasons WHERE id = $1', [old.id])).archived_at, null);
+  assert.strictEqual((await h.post(admin, `/teams/${team.id}/roster/${una.id}/position`, { position: 'G' })).status, 302);
+
+  // Bringing a roster into an existing season is safe to repeat
+  await h.post(admin, '/admin/seasons', { name: 'Empty Season' }, '/admin/seasons');
+  const empty = await h.db.one(`SELECT id FROM seasons WHERE name = 'Empty Season'`);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM season_players WHERE season_id = $1', [empty.id])).n, 0, 'no copy unless asked');
+  for (let i = 0; i < 2; i++) await h.post(admin, `/admin/seasons/${empty.id}/port`, { copy_from: String(next.id), carry_ratings: 'on' }, `/admin/seasons/${empty.id}`);
+  const ported = await h.db.one(`SELECT sp.carried_points, (SELECT count(*)::int FROM team_rosters tr WHERE tr.season_player_id = sp.id) AS spots
+    FROM season_players sp WHERE sp.season_id = $1 AND sp.player_id = $2`, [empty.id, rolly.id]);
+  assert.deepStrictEqual([Number(ported.carried_points), ported.spots], [8, 1], 'carries the newest final rating; no duplicate spots');
+});

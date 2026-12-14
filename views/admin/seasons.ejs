@@ -1,10 +1,12 @@
 <%- include('../partials/head') %>
 <h1>Seasons</h1>
 <%- include('_nav') %>
-<p class="muted">Each season has its own teams, rosters and ratings. Players carry over between seasons, so you can compare how they change. The <strong>current</strong> season is what everyone sees by default.</p>
+<p class="muted">Each season has its own teams, rosters and ratings. Players carry over between seasons, so you can compare how they change. The <strong>current</strong> season is what everyone sees by default. When a season is over, start the next one below (bringing in its rosters and ratings), make it current, and archive the old one.</p>
 
+<% const liveSeasons = seasonsList.filter(function (s) { return !s.archived_at; });
+   const archivedSeasons = seasonsList.filter(function (s) { return s.archived_at; }); %>
 <div class="season-list">
-<% seasonsList.forEach(function (s) { %>
+<% liveSeasons.forEach(function (s) { %>
   <section class="card season-card">
     <div class="user-head">
       <div>
@@ -24,11 +26,43 @@
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <button class="btn btn-small" type="submit">Make current</button>
         </form>
+        <form method="post" action="/admin/seasons/<%= s.id %>/archive" class="inline" data-confirm="Archive <%= s.name %>? It becomes read-only and leaves the season picker. Its ratings are kept, and you can unarchive it later.">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button class="btn btn-small" type="submit">Archive</button>
+        </form>
       <% } %>
     </div>
   </section>
 <% }) %>
 </div>
+
+<% if (archivedSeasons.length) { %>
+<section class="card" id="archived">
+  <h2>Archived seasons (<%= archivedSeasons.length %>)</h2>
+  <p class="small muted">Read-only, with their ratings kept. They're left out of the season picker; use <strong>View</strong> to look at one. Each player's page still shows their rating from every season.</p>
+  <ul class="list archived-list">
+    <% archivedSeasons.forEach(function (s) { %>
+      <li>
+        <span class="archived-name"><a href="/admin/seasons/<%= s.id %>"><strong><%= s.name %></strong></a>
+          <span class="small muted"><%= s.team_count %> teams · <%= s.player_count %> players · <%= s.rating_count %> ratings · archived <%= fmtDate(s.archived_at) %></span></span>
+        <span class="actions">
+          <form method="post" action="/season" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="season_id" value="<%= s.id %>">
+            <input type="hidden" name="return_to" value="/players">
+            <button class="btn btn-small" type="submit">View</button>
+          </form>
+          <form method="post" action="/admin/seasons/<%= s.id %>/archive" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="action" value="unarchive">
+            <button class="btn btn-small" type="submit">Unarchive</button>
+          </form>
+        </span>
+      </li>
+    <% }) %>
+  </ul>
+</section>
+<% } %>
 
 <section class="card narrow-wide">
   <h2>Create a season</h2>
@@ -39,13 +73,22 @@
       <label>Start date <input type="date" name="start_date"></label>
       <label>End date <input type="date" name="end_date"></label>
     </div>
-    <label>Copy roster from <small class="muted">(optional: teams and players, not ratings)</small>
-      <select name="copy_from">
-        <option value="">— Start empty —</option>
-        <% seasonsList.forEach(function (s) { %><option value="<%= s.id %>"><%= s.name %> (<%= s.player_count %> players)</option><% }) %>
-      </select></label>
+    <fieldset class="port-box">
+      <legend>Bring in last season</legend>
+      <label>Copy rosters from
+        <select name="copy_from" data-port-source>
+          <option value="">— Start empty —</option>
+          <% const portDefault = (seasonsList.find(function (x) { return x.is_current; }) || seasonsList[0] || {}).id; %>
+          <% seasonsList.forEach(function (s) { %><option value="<%= s.id %>"<%= s.id === portDefault ? ' selected' : '' %>><%= s.name %> (<%= s.player_count %> players)<%= s.archived_at ? ' · archived' : '' %></option><% }) %>
+        </select></label>
+      <p class="small muted">Copies the teams and each active player's team spots (number, position, sub). Rater-added placeholders and inactive players are left behind.</p>
+      <label class="check"><input type="checkbox" name="carry_ratings" checked> Carry each returning player's final rating over as their starting rating</label>
+      <label class="check"><input type="checkbox" name="copy_rules" checked> Copy league caps, rules and team exceptions</label>
+      <label class="check"><input type="checkbox" name="move_captains" checked> Move team captains to the new teams</label>
+      <label class="check"><input type="checkbox" name="archive_source"> Archive the old season (read-only; its ratings are kept)</label>
+    </fieldset>
     <label class="check"><input type="checkbox" name="ratings_open" checked> Open for ratings</label>
-    <label class="check"><input type="checkbox" name="make_current"> Make this the current season</label>
+    <label class="check"><input type="checkbox" name="make_current" checked> Make this the current season</label>
     <button class="btn btn-primary" type="submit">Create season</button>
   </form>
   <p class="small muted">Importing from SportsEngine can also create the season for you: <a href="/admin/sportsengine">Browse SportsEngine</a>.</p>

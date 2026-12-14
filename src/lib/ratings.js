@@ -203,7 +203,10 @@ function summarize(allRatings, categories, player = {}) {
   // Points a reviewer assigned (deciding an appeal or rating request) replace the raters' average.
   const assignedPoints = player.points_override === null || player.points_override === undefined ? null : Number(player.points_override);
   const assigned = assignedPoints !== null;
-  const avgOverall = assigned ? assignedPoints : ratersAverage;
+  // A returning player's final rating from an earlier season stands until this season has a rating.
+  const carriedPoints = player.carried_points === null || player.carried_points === undefined ? null : Number(player.carried_points);
+  const carried = !assigned && ratersAverage === null && carriedPoints !== null;
+  const avgOverall = assigned ? assignedPoints : ratersAverage !== null ? ratersAverage : carried ? carriedPoints : null;
 
   const finalIdx = ratings.map((r) => levelIndex(r.effective_level)).filter((v) => v !== null);
   const levelSpread = finalIdx.length > 1 ? Math.max(...finalIdx) - Math.min(...finalIdx) : 0;
@@ -218,14 +221,17 @@ function summarize(allRatings, categories, player = {}) {
     legacyCount,
     disqualifiedCount,
     categoryAverages,
-    avgOverall, // the player's points: assigned points if a reviewer set them, else the raters' average
+    avgOverall, // the player's points: assigned points, else the raters' average, else a carried-over rating
     ratersAverage,
     assigned,
     assignedPoints,
+    carried, // true while the points come from an earlier season
+    carriedPoints,
+    carriedFrom: carried ? player.carried_from_name || null : null,
     calculatedLevel, // from the raters' average
     level: player.level_override || levelForScore(avgOverall),
     overridden: Boolean(player.level_override),
-    rated: count > 0 || assigned || Boolean(player.level_override),
+    rated: count > 0 || assigned || carried || Boolean(player.level_override),
     levelSpread,
     needsReview: flagged && !reviewClosed,
     reviewClosed,
@@ -247,7 +253,8 @@ async function summariesForPlayers(players, seasonId) {
 // One summary per season the player was rostered or rated in, newest first.
 async function playerHistory(playerId) {
   const entries = await db.many(
-    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, sp.level_override, sp.points_override, sp.review_signature,
+    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, s.archived_at, sp.level_override, sp.points_override, sp.review_signature,
+            sp.carried_points, (SELECT x.name FROM seasons x WHERE x.id = sp.carried_from_season_id) AS carried_from_name,
             (SELECT string_agg(coalesce(t.name, 'No team') || CASE WHEN tr.is_sub THEN ' (sub)' ELSE '' END, ', ' ORDER BY tr.is_sub, t.name)
                FROM team_rosters tr LEFT JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id) AS teams,
             (SELECT tr.jersey_number FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.jersey_number IS NOT NULL

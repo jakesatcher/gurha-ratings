@@ -1,7 +1,8 @@
 <%- include('../partials/head') %>
 <% const s = editSeason; %>
 <p class="crumbs"><a href="/admin/seasons">← Seasons</a></p>
-<h1><%= s.name %> <% if (s.is_current) { %><span class="tag tag-approved">Current</span><% } %></h1>
+<h1><%= s.name %> <% if (s.is_current) { %><span class="tag tag-approved">Current</span><% } %><% if (s.archived_at) { %><span class="tag tag-warn">Archived</span><% } %></h1>
+<% if (s.archived_at) { %><div class="alert alert-warn">This season is archived<%= archivedByName ? ` by ${archivedByName}` : '' %> on <%= fmtDate(s.archived_at) %>. It's read-only: its <%= ratingCount %> rating<%= ratingCount === 1 ? '' : 's' %>, rosters and rules are kept but can't be changed.</div><% } %>
 
 <div class="grid-2">
   <section class="card">
@@ -13,7 +14,7 @@
         <label>Start date <input type="date" name="start_date" value="<%= s.start_date ? new Date(s.start_date).toISOString().slice(0, 10) : '' %>"></label>
         <label>End date <input type="date" name="end_date" value="<%= s.end_date ? new Date(s.end_date).toISOString().slice(0, 10) : '' %>"></label>
       </div>
-      <label class="check"><input type="checkbox" name="ratings_open" <%= s.ratings_open ? 'checked' : '' %>> Open for ratings</label>
+      <label class="check"><input type="checkbox" name="ratings_open" <%= s.ratings_open ? 'checked' : '' %><%= s.archived_at ? ' disabled' : '' %>> Open for ratings</label>
       <p class="small muted">Close ratings when a season is over. Raters can still view it, and admins can still edit its ratings.</p>
       <button class="btn btn-primary" type="submit">Save</button>
     </form>
@@ -46,6 +47,41 @@
     </form>
   <% }) %>
 </section>
+
+<div class="grid-2">
+<% if (!s.archived_at) { %>
+<section class="card" id="port">
+  <h2>Bring in rosters from another season</h2>
+  <p class="small muted">Adds that season's teams and active players (with their numbers, positions and subs) to <%= s.name %>. Anyone already here is left as they are, so it's safe to run again.</p>
+  <form method="post" action="/admin/seasons/<%= s.id %>/port" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label>From
+      <select name="copy_from" required>
+        <% otherSeasons.forEach(function (o, i) { %><option value="<%= o.id %>"<%= i === 0 ? ' selected' : '' %>><%= o.name %><%= o.archived_at ? ' (archived)' : '' %></option><% }) %>
+      </select></label>
+    <label class="check"><input type="checkbox" name="carry_ratings" checked> Carry final ratings over as starting ratings</label>
+    <label class="check"><input type="checkbox" name="copy_rules" checked> Copy league caps, rules and team exceptions</label>
+    <label class="check"><input type="checkbox" name="move_captains" checked> Move team captains to these teams</label>
+    <button class="btn btn-primary" type="submit"<%= otherSeasons.length ? '' : ' disabled' %>>Bring in rosters</button>
+  </form>
+</section>
+<% } %>
+<section class="card">
+  <h2><%= s.archived_at ? 'Unarchive' : 'Archive' %></h2>
+  <% if (s.archived_at) { %>
+    <p class="small muted">Unarchiving makes the season editable again and puts it back in the season picker. Ratings stay closed until you open them.</p>
+  <% } else if (s.is_current) { %>
+    <p class="small muted">This is the current season. Make another season current before archiving it.</p>
+  <% } else { %>
+    <p class="small muted">Archiving makes the season read-only and takes it out of the season picker. Its ratings stay in the database and on each player's history.</p>
+  <% } %>
+  <form method="post" action="/admin/seasons/<%= s.id %>/archive"<%= s.archived_at ? '' : ` data-confirm="Archive ${s.name}? It becomes read-only."` %>>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (s.archived_at) { %><input type="hidden" name="action" value="unarchive"><% } %>
+    <button class="btn btn-small" type="submit"<%= !s.archived_at && s.is_current ? ' disabled' : '' %>><%= s.archived_at ? 'Unarchive season' : 'Archive season' %></button>
+  </form>
+</section>
+</div>
 
 <% if (!ratingCount) { %>
 <section class="card">

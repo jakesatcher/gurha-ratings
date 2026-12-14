@@ -40,7 +40,7 @@
           <td><a href="/players/<%= p.id %>"><%= p.first_name %> <%= p.last_name %></a><% if (p.added_by) { %> <span class="tag tag-pending" title="<%= p.added_note || '' %>">Added</span><% } else if (p.team_is_sub) { %> <span class="tag">Sub</span><% } %><% if (goalieIds.has(p.id)) { %> <span class="tag tag-goalie">Goalie</span><% } %><% const fl = compliance.flags.get(p.id); if (fl === 'over-max') { %> <span class="tag tag-rejected">Over max rating</span><% } else if (fl === 'over-top') { %> <span class="tag tag-warn">Over <%= fmt(rules.topRating) %></span><% } else if (fl === 'exempt') { %> <span class="tag tag-approved" title="<%= exceptions.get(p.id).reason %>">Exception</span><% } %><% if (s.needsReview) { %> <span class="tag tag-warn">3rd review</span><% } %><% if (showControls && (sp.canPos || sp.canEx || sp.editHref)) { %><div class="no-print ctl-narrow"><%- include('../partials/spot-controls', sp) %></div><% } %></td>
           <td class="<%= showControls ? 'print-only' : '' %>"><%= p.team_position || '' %></td>
           <td class="num"><%= fmt(s.avgOverall) %></td>
-          <td><%- include('../partials/level', { level: s.level }) %><%= s.overridden || s.assigned ? ' *' : '' %></td>
+          <td><%- include('../partials/level', { level: s.level }) %><%= s.overridden || s.assigned ? ' *' : s.carried ? ' †' : '' %></td>
           <td class="num"><%= s.count %></td>
           <% if (showControls) { %><td class="no-print report-controls ctl-wide"><% if (sp.canPos || sp.canEx || sp.editHref) { %><%- include('../partials/spot-controls', sp) %><% } %></td><% } %>
         </tr>
@@ -48,7 +48,7 @@
     </tbody>
   </table>
   </div>
-  <p class="small muted">* Rating assigned by a reviewer, or final level set by an admin. Final rating is the average of all raters' points unless a reviewer assigned one. Score is the sum of every skater's final rating, subs included; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
+  <p class="small muted">* Rating assigned by a reviewer, or final level set by an admin. † Carried over from last season until this season's first rating. Final rating is the average of all raters' points unless a reviewer assigned one. Score is the sum of every skater's final rating, subs included; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
   <h3>Individual GURHA rating scale</h3>
   <div class="scale">
     <% levels.BANDS.forEach(function (b) { %><div><%- include('../partials/level', { level: b.level }) %> <span class="muted small"><%= Object.entries(b.points).map(([st, pts]) => st ? `${levels.STEP_NAMES[st]} ${pts}` : pts).join(' · ') %></span></div><% }) %>

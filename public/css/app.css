@@ -890,3 +890,11 @@ html { scroll-padding-top: 1rem; }
 .inline-form.pool-add label.check { margin: 0; flex: 0 0 auto; }
 @media (max-width: 520px) { .inline-form.pool-add { width: 100%; } .inline-form.pool-add .pool-pos { flex: 1 1 auto; } }
 .confirm-new { padding: .6rem .75rem; background: var(--warn-bg); border-radius: 10px; }
+
+/* ---------- Seasons: bring in rosters, archive ---------- */
+.port-box { border: 1px solid var(--border); border-radius: 10px; padding: .4rem .9rem .2rem; margin: 0 0 .85rem; min-width: 0; }
+.port-box legend { font-weight: 700; padding: 0 .3rem; }
+.port-box label.check { margin-bottom: .55rem; }
+.archived-list li { justify-content: space-between; }
+.archived-name { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.archived-list .actions { margin: 0; }

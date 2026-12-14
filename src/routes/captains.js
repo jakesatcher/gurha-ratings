@@ -100,7 +100,7 @@ async function poolSearch(team, q) {
   });
   const rows = await db.many(
     `SELECT p.id, p.first_name, p.last_name, p.birth_date,
-            sp.id AS season_player_id, sp.level_override, sp.points_override, sp.review_signature,
+            sp.id AS season_player_id, sp.level_override, sp.points_override, sp.review_signature, sp.carried_points,
             EXISTS (SELECT 1 FROM team_rosters x WHERE x.season_player_id = sp.id AND x.team_id = $2) AS on_team,
             (SELECT string_agg(t.name || coalesce(' #' || tr.jersey_number, '') || CASE WHEN tr.is_sub THEN ' (sub)' ELSE '' END, ', ' ORDER BY tr.is_sub, t.name)
                FROM team_rosters tr JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id) AS teams,

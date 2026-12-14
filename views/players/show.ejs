@@ -20,7 +20,7 @@
   <div class="hero-level">
     <%- include('../partials/level', { level: summary.level, big: true }) %>
     <div class="small muted">
-      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.assigned) { %>Assigned <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.count) { %>Avg score <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else { %>No ratings yet<% } %>
+      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.assigned) { %>Assigned <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.count) { %>Avg score <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.carried) { %>Carried over <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><%= summary.carriedFrom ? ` from ${summary.carriedFrom}` : '' %><% } else { %>No ratings yet<% } %>
     </div>
   </div>
 </section>
@@ -117,6 +117,12 @@
         <dt>Admin final level</dt><dd><%- include('../partials/level', { level: player.level_override }) %> <span class="muted small"><%= player.level_override_note || '' %></span></dd>
       <% } %>
     </dl>
+  <% } %>
+  <% if (summary.carried) { %>
+    <div class="assigned-box">
+      <p><strong>Carried over: <%= fmt(summary.carriedPoints) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: levels.levelForScore(summary.carriedPoints) }) %></p>
+      <p class="small muted">Their final rating<%= summary.carriedFrom ? ` from ${summary.carriedFrom}` : ' from last season' %>, used as the starting rating this season (level, team score and exports). The first new rating this season replaces it.</p>
+    </div>
   <% } %>
   <% if (summary.assigned) { %>
     <div class="assigned-box">

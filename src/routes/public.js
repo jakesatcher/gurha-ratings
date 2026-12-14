@@ -42,7 +42,7 @@ async function publicSeason() {
 
 // Players on the season's roster who are visible to the public: active and not rater-added placeholders.
 const PUBLIC_PLAYERS = `
-  SELECT p.id, p.first_name, p.last_name, sp.level_override, sp.points_override,
+  SELECT p.id, p.first_name, p.last_name, sp.level_override, sp.points_override, sp.carried_points,
          coalesce((SELECT json_agg(json_build_object('team', t.name, 'jersey', tr.jersey_number, 'sub', tr.is_sub) ORDER BY tr.is_sub, t.name)
                      FROM team_rosters tr JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id), '[]'::json) AS teams
     FROM season_players sp JOIN players p ON p.id = sp.player_id

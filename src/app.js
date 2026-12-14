@@ -164,6 +164,7 @@ function createApp() {
   app.use(loadUser);
   app.use(requirePasswordUpdate);
   app.use(loadSeason);
+  app.use(require('./middleware/archived').lockArchived);
 
   // Pages show live data: don't let browsers (or the back button) show a stale copy after a change.
   app.use((req, res, next) => {

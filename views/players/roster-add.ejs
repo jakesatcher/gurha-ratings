@@ -24,7 +24,7 @@
             <a class="player-name" href="/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a>
             <% if (matchSet.has(r.id)) { %><span class="tag tag-warn">Same name</span><% } %>
             <span class="player-meta"><%= r.teams ? 'This season: ' + r.teams : r.season_player_id ? 'This season: not on a team' : r.last_season ? 'Last listed: ' + r.last_season : 'Not on a team this season' %></span>
-            <span class="player-meta"><% if (s && s.rated) { %><%- include('../partials/level', { level: s.level }) %> <%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : '' %><% } else { %>No ratings this season<% } %></span>
+            <span class="player-meta"><% if (s && s.rated) { %><%- include('../partials/level', { level: s.level }) %> <%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : s.carried ? 'Carried over ' + fmt(s.avgOverall) : '' %><% } else { %>No ratings this season<% } %></span>
           </div>
           <% if (r.on_team) { %>
             <span class="tag tag-approved">Already on <%= team.name %></span>

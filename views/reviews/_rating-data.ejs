@@ -8,7 +8,7 @@
       <div class="rd-label">Rating now</div>
       <div class="rd-value"><%= s.rated && s.avgOverall !== null ? fmt(s.avgOverall) : '—' %> <span class="muted small">/ <%= levels.MAX_POINTS %></span></div>
       <%- include('../partials/level', { level: s.rated ? s.level : null }) %>
-      <div class="small muted"><%= s.overridden ? 'Level set by an admin' : s.assigned ? 'Assigned by a reviewer' : s.count ? "Raters' average" : 'Not rated yet' %></div>
+      <div class="small muted"><%= s.overridden ? 'Level set by an admin' : s.assigned ? 'Assigned by a reviewer' : s.count ? "Raters' average" : s.carried ? 'Carried over from ' + (s.carriedFrom || 'last season') : 'Not rated yet' %></div>
     </div>
     <div class="rd-figure">
       <div class="rd-label">Raters' average</div>

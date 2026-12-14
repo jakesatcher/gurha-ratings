@@ -9,6 +9,7 @@ const db = require('../db');
 const ROSTER_SELECT = `
   SELECT p.*, sp.id AS season_player_id, sp.season_id, sp.level_override, sp.level_override_note,
          sp.points_override, sp.points_override_note, sp.points_override_by, sp.points_override_at,
+         sp.carried_points, sp.carried_from_season_id, cf.name AS carried_from_name,
          sp.review_closed_at, sp.review_closed_by, sp.review_note, sp.review_signature,
          pr.team_id, pr.team, pr.division, pr.jersey_number, pr.is_sub,
          (SELECT tr.position FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.position IS NOT NULL
@@ -16,6 +17,7 @@ const ROSTER_SELECT = `
          coalesce(ms.memberships, '[]'::json) AS memberships
     FROM season_players sp
     JOIN players p ON p.id = sp.player_id
+    LEFT JOIN seasons cf ON cf.id = sp.carried_from_season_id
     LEFT JOIN LATERAL (
       SELECT tr.team_id, t.name AS team, t.division, tr.jersey_number, tr.is_sub
         FROM team_rosters tr LEFT JOIN teams t ON t.id = tr.team_id
@@ -43,11 +45,13 @@ async function loadSeason(req, res, next) {
   res.locals.seasons = [];
   if (!req.user) return next();
   const seasons = await listSeasons();
+  const live = seasons.filter((s) => !s.archived_at);
   const season =
-    seasons.find((s) => s.id === req.session.seasonId) || seasons.find((s) => s.is_current) || seasons[0] || null;
+    seasons.find((s) => s.id === req.session.seasonId) || seasons.find((s) => s.is_current) || live[0] || seasons[0] || null;
   req.season = season;
   res.locals.season = season;
-  res.locals.seasons = seasons;
+  // The season picker leaves archived seasons out (except the one being viewed).
+  res.locals.seasons = seasons.filter((s) => !s.archived_at || (season && s.id === season.id));
   next();
 }
 

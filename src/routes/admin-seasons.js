@@ -6,6 +6,7 @@ const express = require('express');
 const db = require('../db');
 const sportsengine = require('../lib/sportsengine');
 const roster = require('../lib/roster');
+const R = require('../lib/ratings');
 const { upsertPlayers } = require('../lib/players');
 const { audit } = require('../lib/audit');
 
@@ -46,20 +47,38 @@ async function nameTaken(name, exceptId = 0) {
   return Boolean(await db.one('SELECT 1 FROM seasons WHERE lower(name) = lower($1) AND id <> $2', [name, exceptId]));
 }
 
-// Copies teams, people and their team spots (not ratings or level overrides) into another season.
-async function copyRoster(client, fromId, toId) {
-  await client.query(
+// Final ratings of a season's players (assigned, the raters' average, or one carried in from before):
+// player id → points. Players with no rating are left out.
+async function finalRatings(seasonId) {
+  const players = await roster.searchRoster(seasonId, { includeInactive: true });
+  const summaries = await R.summariesForPlayers(players, seasonId);
+  const out = new Map();
+  for (const p of players) {
+    const pts = summaries.get(p.id).avgOverall;
+    if (pts !== null && pts !== undefined) out.set(p.id, pts);
+  }
+  return out;
+}
+
+// Ports one season into another: teams, active listed players and their team spots (number, position,
+// sub), and optionally each returning player's final rating (as a carried-over starting rating), the
+// league caps and rules, team exceptions, and team captains. The source season's own ratings are never
+// touched. Safe to run more than once: anything already in the target season is left as it is.
+async function portSeason(client, fromId, toId, { carryRatings = true, copyRules = true, moveCaptains = true, finals = null } = {}) {
+  const out = { teams: 0, players: 0, carried: 0, rules: 0, exceptions: 0, captains: 0 };
+  out.teams = (await client.query(
     `INSERT INTO teams (season_id, name, division, external_id)
      SELECT $2, t.name, t.division, NULL FROM teams t WHERE t.season_id = $1
      ON CONFLICT DO NOTHING`,
     [fromId, toId]
-  );
-  const { rowCount } = await client.query(
+  )).rowCount;
+  out.players = (await client.query(
     `INSERT INTO season_players (season_id, player_id, source)
-     SELECT $2, sp.player_id, 'copy' FROM season_players sp WHERE sp.season_id = $1
+     SELECT $2, sp.player_id, 'copy' FROM season_players sp JOIN players p ON p.id = sp.player_id
+      WHERE sp.season_id = $1 AND p.active AND p.added_by IS NULL
      ON CONFLICT (season_id, player_id) DO NOTHING`,
     [fromId, toId]
-  );
+  )).rowCount;
   await client.query(
     `INSERT INTO team_rosters (season_player_id, team_id, jersey_number, position, is_sub, source)
      SELECT nsp.id, nt.id, tr.jersey_number, tr.position, tr.is_sub, 'copy'
@@ -69,10 +88,65 @@ async function copyRoster(client, fromId, toId) {
        LEFT JOIN teams ot ON ot.id = tr.team_id
        LEFT JOIN teams nt ON nt.season_id = $2 AND lower(nt.name) = lower(ot.name)
       WHERE osp.season_id = $1
+        AND NOT EXISTS (SELECT 1 FROM team_rosters x WHERE x.season_player_id = nsp.id AND x.team_id IS NOT DISTINCT FROM nt.id)
      ON CONFLICT DO NOTHING`,
     [fromId, toId]
   );
-  return rowCount;
+  if (carryRatings && finals && finals.size) {
+    const ids = [...finals.keys()];
+    out.carried = (await client.query(
+      `UPDATE season_players sp SET carried_points = v.pts, carried_from_season_id = $2
+         FROM unnest($3::int[], $4::numeric[]) AS v(player_id, pts)
+        WHERE sp.season_id = $1 AND sp.player_id = v.player_id AND sp.carried_points IS NULL`,
+      [toId, fromId, ids, ids.map((k) => finals.get(k))]
+    )).rowCount;
+  }
+  if (copyRules) {
+    out.rules += (await client.query(
+      `INSERT INTO league_caps (season_id, division, max_points, roster_size, per_player, updated_by)
+       SELECT $2, division, max_points, roster_size, per_player, updated_by FROM league_caps WHERE season_id = $1
+       ON CONFLICT DO NOTHING`,
+      [fromId, toId]
+    )).rowCount;
+    out.rules += (await client.query(
+      `INSERT INTO league_rules (season_id, division, max_rating, top_rating, max_top, updated_by)
+       SELECT $2, division, max_rating, top_rating, max_top, updated_by FROM league_rules WHERE season_id = $1
+       ON CONFLICT DO NOTHING`,
+      [fromId, toId]
+    )).rowCount;
+    out.exceptions = (await client.query(
+      `INSERT INTO team_exceptions (team_id, player_id, reason, created_by, created_at)
+       SELECT nt.id, e.player_id, e.reason, e.created_by, e.created_at
+         FROM team_exceptions e JOIN teams ot ON ot.id = e.team_id AND ot.season_id = $1
+         JOIN teams nt ON nt.season_id = $2 AND lower(nt.name) = lower(ot.name)
+       ON CONFLICT DO NOTHING`,
+      [fromId, toId]
+    )).rowCount;
+  }
+  if (moveCaptains) {
+    out.captains = (await client.query(
+      `UPDATE users u SET captain_team_id = nt.id
+         FROM teams ot JOIN teams nt ON nt.season_id = $2 AND lower(nt.name) = lower(ot.name)
+        WHERE u.captain_team_id = ot.id AND ot.season_id = $1`,
+      [fromId, toId]
+    )).rowCount;
+  }
+  return out;
+}
+
+const portOptions = (body) => ({
+  carryRatings: body.carry_ratings === 'on',
+  copyRules: body.copy_rules === 'on',
+  moveCaptains: body.move_captains === 'on',
+});
+
+function portSummary(r) {
+  const parts = [`${r.players} player${r.players === 1 ? '' : 's'}`, `${r.teams} team${r.teams === 1 ? '' : 's'}`];
+  if (r.carried) parts.push(`${r.carried} rating${r.carried === 1 ? '' : 's'} carried over`);
+  if (r.rules) parts.push(`${r.rules} league cap${r.rules === 1 ? '' : 's'} and rule${r.rules === 1 ? '' : 's'}`);
+  if (r.exceptions) parts.push(`${r.exceptions} exception${r.exceptions === 1 ? '' : 's'}`);
+  if (r.captains) parts.push(`${r.captains} captain${r.captains === 1 ? '' : 's'} moved`);
+  return parts.join(', ');
 }
 
 // ---------- Seasons ----------
@@ -99,6 +173,9 @@ router.post('/seasons', async (req, res) => {
     return res.redirect('/admin/seasons');
   }
   const copyFrom = Number(req.body.copy_from) || 0;
+  const source = copyFrom ? await db.one('SELECT id, name FROM seasons WHERE id = $1', [copyFrom]) : null;
+  const opts = portOptions(req.body);
+  const finals = source && opts.carryRatings ? await finalRatings(source.id) : null;
   const created = await db.tx(async (c) => {
     const { rows } = await c.query(
       'INSERT INTO seasons (name, start_date, end_date, ratings_open) VALUES ($1, $2, $3, $4) RETURNING *',
@@ -106,13 +183,66 @@ router.post('/seasons', async (req, res) => {
     );
     const season = rows[0];
     if (req.body.make_current === 'on') await makeCurrent(c, season.id);
-    season.copied = copyFrom ? await copyRoster(c, copyFrom, season.id) : 0;
-    await audit(req.user.id, 'season_created', 'season', season.id, { name: s.name, copied_from: copyFrom || null }, c);
+    season.ported = source ? await portSeason(c, source.id, season.id, { ...opts, finals }) : null;
+    if (source && req.body.archive_source === 'on') await archive(c, source.id, req.user.id);
+    await audit(req.user.id, 'season_created', 'season', season.id, { name: s.name, copied_from: source ? source.id : null, ...(season.ported || {}), archived_source: Boolean(source && req.body.archive_source === 'on') }, c);
     return season;
   });
   req.session.seasonId = created.id;
-  req.flash('success', `Season "${created.name}" created${created.copied ? ` with ${created.copied} players copied` : ''}. You're now viewing it.`);
+  req.flash('success', `Season "${created.name}" created${created.ported ? ` from ${source.name}: ${portSummary(created.ported)}` : ''}${source && req.body.archive_source === 'on' ? `. ${source.name} is archived` : ''}. You're now viewing it.`);
   res.redirect(`/admin/seasons/${created.id}`);
+});
+
+// Port another season's roster into this one (e.g. a season that was created empty).
+router.post('/seasons/:id/port', async (req, res) => {
+  const season = await db.one('SELECT * FROM seasons WHERE id = $1', [id(req)]);
+  if (!season) return res.redirect('/admin/seasons');
+  const source = await db.one('SELECT id, name FROM seasons WHERE id = $1 AND id <> $2', [Number(req.body.copy_from) || 0, season.id]);
+  if (!source) {
+    req.flash('error', 'Choose a season to bring the roster in from.');
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  if (season.archived_at) {
+    req.flash('error', `${season.name} is archived. Unarchive it first.`);
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  const opts = portOptions(req.body);
+  const finals = opts.carryRatings ? await finalRatings(source.id) : null;
+  const result = await db.tx(async (c) => {
+    const r = await portSeason(c, source.id, season.id, { ...opts, finals });
+    await audit(req.user.id, 'season_roster_ported', 'season', season.id, { from: source.id, from_name: source.name, ...r }, c);
+    return r;
+  });
+  req.flash('success', `Brought in from ${source.name}: ${portSummary(result)}.`);
+  res.redirect(`/admin/seasons/${season.id}`);
+});
+
+// ---------- Archive ----------
+
+async function archive(client, seasonId, userId) {
+  await client.query('UPDATE seasons SET archived_at = now(), archived_by = $2, ratings_open = false, updated_at = now() WHERE id = $1 AND archived_at IS NULL', [seasonId, userId]);
+}
+
+// Archived seasons are read-only and left out of the everyday season picker. Their ratings stay, and
+// they're still on each player's history and under Admin → Seasons.
+router.post('/seasons/:id/archive', async (req, res) => {
+  const season = await db.one('SELECT * FROM seasons WHERE id = $1', [id(req)]);
+  if (!season) return res.redirect('/admin/seasons');
+  if (req.body.action === 'unarchive') {
+    await db.query('UPDATE seasons SET archived_at = NULL, archived_by = NULL, updated_at = now() WHERE id = $1', [season.id]);
+    await audit(req.user.id, 'season_unarchived', 'season', season.id, { name: season.name });
+    req.flash('success', `${season.name} is unarchived and can be changed again. Ratings stay closed until you open them.`);
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  if (season.is_current) {
+    req.flash('error', `${season.name} is the current season. Make another season current before archiving it.`);
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  await db.tx((c) => archive(c, season.id, req.user.id));
+  await audit(req.user.id, 'season_archived', 'season', season.id, { name: season.name });
+  if (req.session.seasonId === season.id) delete req.session.seasonId;
+  req.flash('success', `${season.name} is archived: read-only, with its ratings kept. It's still listed here and on each player's history.`);
+  res.redirect('/admin/seasons');
 });
 
 router.get('/seasons/:id', async (req, res) => {
@@ -127,7 +257,9 @@ router.get('/seasons/:id', async (req, res) => {
     )
   ).n;
   const ratingCount = (await db.one('SELECT count(*)::int AS n FROM ratings WHERE season_id = $1', [season.id])).n;
-  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount });
+  const otherSeasons = await db.many('SELECT id, name, archived_at FROM seasons WHERE id <> $1 ORDER BY coalesce(start_date, created_at::date) DESC, id DESC', [season.id]);
+  const archivedByName = season.archived_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [season.archived_by])) || {}).name : null;
+  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount, otherSeasons, archivedByName });
 });
 
 router.post('/seasons/:id', async (req, res) => {
@@ -139,7 +271,7 @@ router.post('/seasons/:id', async (req, res) => {
     return res.redirect(`/admin/seasons/${season.id}`);
   }
   await db.query('UPDATE seasons SET name = $1, start_date = $2, end_date = $3, ratings_open = $4, updated_at = now() WHERE id = $5', [
-    s.name, s.start_date, s.end_date, s.ratings_open, season.id,
+    s.name, s.start_date, s.end_date, s.ratings_open && !season.archived_at, season.id,
   ]);
   await audit(req.user.id, 'season_updated', 'season', season.id, { name: s.name, ratings_open: s.ratings_open });
   req.flash('success', 'Season saved.');
@@ -148,7 +280,9 @@ router.post('/seasons/:id', async (req, res) => {
 
 router.post('/seasons/:id/current', async (req, res) => {
   const season = await db.one('SELECT * FROM seasons WHERE id = $1', [id(req)]);
-  if (season) {
+  if (season && season.archived_at) {
+    req.flash('error', `${season.name} is archived. Unarchive it before making it current.`);
+  } else if (season) {
     await db.tx((c) => makeCurrent(c, season.id));
     await audit(req.user.id, 'season_made_current', 'season', season.id);
     req.flash('success', `"${season.name}" is now the current season. Everyone sees it by default.`);
