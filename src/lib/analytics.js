@@ -75,9 +75,9 @@ async function compute(seasonId) {
       n: `${p.first_name} ${p.last_name}`,
       j: p.jersey_number || '',
       pos: POS[p.position] || '',
-      a: s.count ? s.avgOverall : null,
+      a: s.count || s.assigned ? s.avgOverall : null,
       c: s.count,
-      lv: s.count || s.overridden ? s.level : '',
+      lv: s.rated ? s.level : '',
       spots,
       leagues: [...new Set(spots.map((m) => teamById.get(m.team_id).key))].sort(),
     };

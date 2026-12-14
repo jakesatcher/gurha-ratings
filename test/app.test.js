@@ -1474,3 +1474,80 @@ test('feedback: anyone can send it, admins are emailed, reply from the site, and
   assert.match(page.text, /value="fb-player@test\.com"/, 'name and email filled in');
   assert.match((await pl.get('/players')).text, /href="\/feedback\?from=%2Fplayers"/, 'footer link');
 });
+
+test('reviews: appeals and rating requests show the rating data, and the reviewer assigns a new rating', async () => {
+  await h.createUser({ email: 'as-admin@test.com', name: 'As Admin', role: 'admin' });
+  await h.createUser({ email: 'as-rater@test.com', name: 'As Rater', role: 'rater' });
+  await h.createUser({ email: 'as-player@test.com', name: 'As Player', role: 'player' });
+  const admin = await h.login(app, 'as-admin@test.com');
+  const rater = await h.login(app, 'as-rater@test.com');
+  const pl = await h.login(app, 'as-player@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Asa', last_name: 'Signed', team: 'Assign FC', division: 'D3', jersey_number: '9' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Reg', last_name: 'Quest', team: 'Assign FC', division: 'D3', jersey_number: '10' }, '/admin/players/new');
+  const asa = await h.db.one(`SELECT id FROM players WHERE last_name = 'Signed'`);
+  const reg = await h.db.one(`SELECT id FROM players WHERE last_name = 'Quest'`);
+  const season = await h.db.one('SELECT id FROM seasons WHERE is_current');
+  await h.post(admin, `/players/${asa.id}/rate`, fullRating({ [S]: 'D1:M', evidence: 'Strong skater, weak shot' }));
+  await h.post(rater, `/players/${asa.id}/rate`, fullRating({ [S]: 'D2:H' }));
+  await h.post(admin, `/admin/players/${asa.id}/override`, { level_override: 'D2', level_override_note: 'old call' }, `/players/${asa.id}`);
+  const appeal = await h.db.one(
+    `INSERT INTO rating_contests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Pat', 'pat@test.com', 'He plays C2 now') RETURNING id`,
+    [asa.id, season.id]
+  );
+
+  // The reviewer sees every rating, the average, the level override and the assign form
+  const page = await rater.get('/reviews/appeals');
+  assert.match(page.text, /Current rating/);
+  assert.match(page.text, /Raters' average/);
+  assert.match(page.text, /4\.00/, 'raters average of 5 and 3');
+  assert.match(page.text, /Strong skater, weak shot/);
+  assert.match(page.text, /Admin final level D2/);
+  assert.match(page.text, /Plays for Assign FC \(D3\) #9/);
+  assert.match(page.text, new RegExp(`action="/reviews/appeals/${appeal.id}/assign"`));
+
+  // Bad numbers are refused
+  for (const points of ['21', '-1', 'abc', '8.555']) {
+    await h.post(rater, `/reviews/appeals/${appeal.id}/assign`, { points, resolve: 'on' }, '/reviews/appeals');
+  }
+  assert.strictEqual((await h.db.one('SELECT points_override FROM season_players WHERE player_id = $1', [asa.id])).points_override, null);
+
+  // Assign 8.5: replaces the average, clears the level override, resolves the appeal
+  const r = await h.post(rater, `/reviews/appeals/${appeal.id}/assign`, { points: '8.5', note: 'Watched Saturday', resolve: 'on' }, '/reviews/appeals');
+  assert.strictEqual(r.status, 302);
+  const sp = await h.db.one('SELECT * FROM season_players WHERE player_id = $1 AND season_id = $2', [asa.id, season.id]);
+  assert.strictEqual(Number(sp.points_override), 8.5);
+  assert.strictEqual(sp.level_override, null);
+  assert.strictEqual(sp.points_override_note, 'Watched Saturday');
+  const c = await h.db.one('SELECT * FROM rating_contests WHERE id = $1', [appeal.id]);
+  assert.strictEqual(c.status, 'resolved');
+  assert.strictEqual(Number(c.assigned_points), 8.5);
+  assert.match(c.admin_note, /New rating 8\.50 \(C2\), was 4\.00 \(D1\)\. Watched Saturday/);
+  assert.ok(await h.db.one(`SELECT 1 AS ok FROM audit_log WHERE action = 'rating_assigned' AND entity_id = $1`, [asa.id]));
+  const show = await admin.get(`/players/${asa.id}`);
+  assert.match(show.text, /Assigned rating: 8\.50/);
+  assert.match(show.text, /by As Rater/);
+  assert.match(show.text, /level-dc level-big">C2</);
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Assign FC'`);
+  assert.match((await admin.get(`/teams/${team.id}`)).text, /8\.50/, 'team page uses the assigned rating');
+  const pub = await pl.get(`/players/${asa.id}`);
+  assert.doesNotMatch(pub.text, /Clear assigned rating/, 'players cannot clear it');
+
+  // Rating request for a listed player with no ratings: assign from the requests page, keep it open
+  const q = await h.db.one(`INSERT INTO rating_requests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Sam', 'sam@test.com', 'Never rated') RETURNING id`, [reg.id, season.id]);
+  const unl = await h.db.one(`INSERT INTO rating_requests (season_id, name, email, player_name) VALUES ($1, 'Kim', 'kim@test.com', 'New Guy') RETURNING id`, [season.id]);
+  const reqs = await rater.get('/reviews/requests');
+  assert.match(reqs.text, /No ratings submitted this season/);
+  assert.match(reqs.text, new RegExp(`action="/reviews/requests/${q.id}/assign"`));
+  assert.doesNotMatch(reqs.text, new RegExp(`action="/reviews/requests/${unl.id}/assign"`));
+  await h.post(rater, `/reviews/requests/${q.id}/assign`, { points: '5' }, '/reviews/requests');
+  assert.strictEqual((await h.db.one('SELECT status FROM rating_requests WHERE id = $1', [q.id])).status, 'open');
+  assert.strictEqual(Number((await h.db.one('SELECT points_override FROM season_players WHERE player_id = $1', [reg.id])).points_override), 5);
+  assert.match((await admin.get(`/players/${reg.id}`)).text, /level-d2 level-big">D1</);
+  await h.post(rater, `/reviews/requests/${unl.id}/assign`, { points: '5' }, '/reviews/requests');
+
+  // Players can't assign; clearing goes back to the raters' average
+  assert.notStrictEqual((await h.post(pl, `/reviews/appeals/${appeal.id}/assign`, { points: '1' }, '/players')).status, 302);
+  await h.post(rater, `/reviews/players/${asa.id}/assigned`, { action: 'clear' }, `/players/${asa.id}`);
+  assert.strictEqual((await h.db.one('SELECT points_override FROM season_players WHERE player_id = $1', [asa.id])).points_override, null);
+  assert.match((await admin.get(`/players/${asa.id}`)).text, /level-d2 level-big">D1</);
+});

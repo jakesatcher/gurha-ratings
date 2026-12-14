@@ -187,9 +187,13 @@ async function mergePlayers(client, keepId, dropId) {
       [ksp.id]
     );
     await client.query(
-      `UPDATE season_players SET level_override = coalesce(level_override, $1), level_override_note = coalesce(level_override_note, $2), updated_at = now()
-        WHERE id = $3`,
-      [dsp.level_override, dsp.level_override_note, ksp.id]
+      `UPDATE season_players SET level_override = coalesce(level_override, $1), level_override_note = coalesce(level_override_note, $2),
+              points_override_note = CASE WHEN points_override IS NULL THEN $4 ELSE points_override_note END,
+              points_override_by = CASE WHEN points_override IS NULL THEN $5 ELSE points_override_by END,
+              points_override_at = CASE WHEN points_override IS NULL THEN $6 ELSE points_override_at END,
+              points_override = coalesce(points_override, $3), updated_at = now()
+        WHERE id = $7`,
+      [dsp.level_override, dsp.level_override_note, dsp.points_override, dsp.points_override_note, dsp.points_override_by, dsp.points_override_at, ksp.id]
     );
     await client.query('DELETE FROM season_players WHERE id = $1', [dsp.id]);
   }

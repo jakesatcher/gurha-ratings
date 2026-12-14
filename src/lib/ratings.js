@@ -199,12 +199,16 @@ function summarize(allRatings, categories, player = {}) {
     categoryAverages[cat.id] = vals.length ? roundHalfUp(vals.reduce((a, b) => a + b, 0) / vals.length, 2) : null;
   }
   const overalls = ratings.map((r) => r.overall).filter((v) => v !== null);
-  const avgOverall = overalls.length ? roundHalfUp(overalls.reduce((a, b) => a + b, 0) / overalls.length, 2) : null;
+  const ratersAverage = overalls.length ? roundHalfUp(overalls.reduce((a, b) => a + b, 0) / overalls.length, 2) : null;
+  // Points a reviewer assigned (deciding an appeal or rating request) replace the raters' average.
+  const assignedPoints = player.points_override === null || player.points_override === undefined ? null : Number(player.points_override);
+  const assigned = assignedPoints !== null;
+  const avgOverall = assigned ? assignedPoints : ratersAverage;
 
   const finalIdx = ratings.map((r) => levelIndex(r.effective_level)).filter((v) => v !== null);
   const levelSpread = finalIdx.length > 1 ? Math.max(...finalIdx) - Math.min(...finalIdx) : 0;
 
-  const calculatedLevel = levelForScore(avgOverall);
+  const calculatedLevel = levelForScore(ratersAverage);
   // Fingerprint of the counted ratings. A closed third review stays closed only while this matches.
   const reviewSignature = ratings.map((r) => `${r.id}:${new Date(r.updated_at).getTime()}`).sort().join(',');
   const flagged = levelSpread >= REVIEW_FLAG_GAP;
@@ -214,10 +218,14 @@ function summarize(allRatings, categories, player = {}) {
     legacyCount,
     disqualifiedCount,
     categoryAverages,
-    avgOverall,
-    calculatedLevel,
-    level: player.level_override || calculatedLevel,
+    avgOverall, // the player's points: assigned points if a reviewer set them, else the raters' average
+    ratersAverage,
+    assigned,
+    assignedPoints,
+    calculatedLevel, // from the raters' average
+    level: player.level_override || levelForScore(avgOverall),
     overridden: Boolean(player.level_override),
+    rated: count > 0 || assigned || Boolean(player.level_override),
     levelSpread,
     needsReview: flagged && !reviewClosed,
     reviewClosed,
@@ -239,7 +247,7 @@ async function summariesForPlayers(players, seasonId) {
 // One summary per season the player was rostered or rated in, newest first.
 async function playerHistory(playerId) {
   const entries = await db.many(
-    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, sp.level_override, sp.review_signature,
+    `SELECT s.id AS season_id, s.name AS season_name, s.start_date, sp.level_override, sp.points_override, sp.review_signature,
             (SELECT string_agg(coalesce(t.name, 'No team') || CASE WHEN tr.is_sub THEN ' (sub)' ELSE '' END, ', ' ORDER BY tr.is_sub, t.name)
                FROM team_rosters tr LEFT JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id) AS teams,
             (SELECT tr.jersey_number FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.jersey_number IS NOT NULL

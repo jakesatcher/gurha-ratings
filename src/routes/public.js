@@ -42,7 +42,7 @@ async function publicSeason() {
 
 // Players on the season's roster who are visible to the public: active and not rater-added placeholders.
 const PUBLIC_PLAYERS = `
-  SELECT p.id, p.first_name, p.last_name, sp.level_override,
+  SELECT p.id, p.first_name, p.last_name, sp.level_override, sp.points_override,
          coalesce((SELECT json_agg(json_build_object('team', t.name, 'jersey', tr.jersey_number, 'sub', tr.is_sub) ORDER BY tr.is_sub, t.name)
                      FROM team_rosters tr JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id), '[]'::json) AS teams
     FROM season_players sp JOIN players p ON p.id = sp.player_id
@@ -53,7 +53,7 @@ async function withRatings(players, seasonId) {
   const summaries = await R.summariesForPlayers(players, seasonId);
   return players.map((p) => {
     const s = summaries.get(p.id);
-    return { id: p.id, first_name: p.first_name, last_name: p.last_name, teams: p.teams, rating: s.count || s.overridden ? { level: s.level, points: s.avgOverall } : null };
+    return { id: p.id, first_name: p.first_name, last_name: p.last_name, teams: p.teams, rating: s.rated ? { level: s.level, points: s.avgOverall } : null };
   });
 }
 

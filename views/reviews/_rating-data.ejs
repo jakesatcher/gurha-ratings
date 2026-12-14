@@ -1,0 +1,86 @@
+<%# The player's current rating data for the season, and the form to assign a new rating.
+    Locals: ctx (from ratingContexts), item (the appeal or request), action (form URL), show. %>
+<% const s = ctx.summary; const e = ctx.entry; %>
+<div class="rating-data">
+  <h3>Current rating <span class="muted small">· <%= ctx.season ? ctx.season.name : '' %></span></h3>
+  <div class="rd-figures">
+    <div class="rd-figure">
+      <div class="rd-label">Rating now</div>
+      <div class="rd-value"><%= s.rated && s.avgOverall !== null ? fmt(s.avgOverall) : '—' %> <span class="muted small">/ <%= levels.MAX_POINTS %></span></div>
+      <%- include('../partials/level', { level: s.rated ? s.level : null }) %>
+      <div class="small muted"><%= s.overridden ? 'Level set by an admin' : s.assigned ? 'Assigned by a reviewer' : s.count ? "Raters' average" : 'Not rated yet' %></div>
+    </div>
+    <div class="rd-figure">
+      <div class="rd-label">Raters' average</div>
+      <div class="rd-value"><%= fmt(s.ratersAverage) %></div>
+      <%- include('../partials/level', { level: s.calculatedLevel }) %>
+      <div class="small muted"><%= s.count %> counted rating<%= s.count === 1 ? '' : 's' %><%= s.disqualifiedCount ? ` · ${s.disqualifiedCount} disqualified` : '' %><%= s.legacyCount ? ` · ${s.legacyCount} old scale` : '' %></div>
+    </div>
+    <div class="rd-figure">
+      <div class="rd-label">Spread</div>
+      <div class="rd-value"><%= s.count > 1 ? s.levelSpread : '—' %></div>
+      <div class="small muted"><%= s.count > 1 ? `level${s.levelSpread === 1 ? '' : 's'} between raters` : 'needs 2+ ratings' %></div>
+      <% if (s.needsReview) { %><span class="tag tag-pending">3rd review needed</span><% } else if (s.reviewClosed) { %><span class="tag">3rd review closed</span><% } %>
+    </div>
+  </div>
+  <% if (e && e.memberships && e.memberships.length) { %>
+    <p class="small muted">Plays for <%= e.memberships.map(function (m) { return [m.team || 'No team', m.division ? `(${m.division})` : '', m.jersey_number ? `#${m.jersey_number}` : '', m.is_sub ? 'sub' : ''].filter(Boolean).join(' '); }).join(' · ') %></p>
+  <% } else if (!e) { %>
+    <p class="small alert alert-warn">Not on the <%= ctx.season ? ctx.season.name : '' %> roster. Add them to a team before assigning a rating.</p>
+  <% } %>
+  <% if (s.assigned) { %>
+    <p class="small"><strong>Assigned <%= fmt(s.assignedPoints) %></strong><%= ctx.assignedByName ? ` by ${ctx.assignedByName}` : '' %><%= e.points_override_at ? ` on ${fmtDate(e.points_override_at)}` : '' %><%= e.points_override_note ? ` — ${e.points_override_note}` : '' %></p>
+  <% } %>
+  <% if (s.overridden) { %>
+    <p class="small"><strong>Admin final level <%= e.level_override %></strong><%= e.level_override_note ? ` — ${e.level_override_note}` : '' %>. Assigning a rating clears it.</p>
+  <% } %>
+
+  <% if (ctx.ratings.length) { %>
+    <div class="table-wrap">
+      <table class="table compact rd-table">
+        <thead><tr><th>Rater</th><th class="hide-sm">Date</th><th>Rating</th><th class="num">Points</th><th>Comments</th></tr></thead>
+        <tbody>
+          <% ctx.ratings.forEach(function (r) { %>
+            <tr class="<%= r.disqualified || r.legacy ? 'rd-uncounted' : '' %>">
+              <td><%= r.display_name %>
+                <% if (r.source === 'suggestion') { %><span class="tag">suggested</span><% } %>
+                <% if (r.source === 'paper') { %><span class="tag">paper</span><% } %>
+                <% if (r.disqualified) { %><span class="tag tag-rejected" title="<%= r.disqualified_reason || '' %>">disqualified</span><% } %>
+                <% if (r.legacy) { %><span class="tag">old scale</span><% } %></td>
+              <td class="hide-sm small"><%= fmtDate(r.created_at) %></td>
+              <td><% if (r.grade) { %><%- include('../partials/level', { level: r.grade.level }) %> <%= r.grade.step ? levels.STEP_NAMES[r.grade.step] : '' %><% } else { %><%- include('../partials/level', { level: r.effective_level }) %><% } %></td>
+              <td class="num"><%= fmt(r.overall) %></td>
+              <td class="small pre"><%= r.evidence || '' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } else { %>
+    <p class="small muted">No ratings submitted this season.</p>
+  <% } %>
+
+  <% if (item.assigned_points !== null && item.assigned_points !== undefined) { %>
+    <p class="small">This <%= locals.what || 'item' %> assigned <strong><%= fmt(item.assigned_points) %></strong><%= item.previous_points !== null ? ` (was ${fmt(item.previous_points)})` : '' %>.</p>
+  <% } %>
+
+  <% if (e) { %>
+    <details class="assign-box" <%= item.status === 'open' ? 'open' : '' %>>
+      <summary class="btn btn-small btn-primary">Assign new rating</summary>
+      <form method="post" action="<%= action %>" class="stack">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="return_show" value="<%= show %>">
+        <div class="assign-row">
+          <label>New rating (0–<%= levels.MAX_POINTS %>)
+            <input name="points" type="number" min="0" max="<%= levels.MAX_POINTS %>" step="0.01" required inputmode="decimal" list="grade-points"
+                   value="<%= s.rated && s.avgOverall !== null ? Number(s.avgOverall).toFixed(2) : '' %>"></label>
+          <label class="grow">Reason <small class="muted">(kept with the rating)</small>
+            <input name="note" maxlength="1000" placeholder="e.g. Watched Saturday's game; plays at C2 Medium"></label>
+        </div>
+        <p class="small muted">Levels: <% levels.BANDS.forEach(function (b, i) { const pts = Object.values(b.points); const lo = Math.min.apply(null, pts), hi = Math.max.apply(null, pts); %><span class="nowrap"><%- include('../partials/level', { level: b.level }) %> <%= lo === hi ? lo : `${lo}–${hi}` %></span><%= i < levels.BANDS.length - 1 ? ' · ' : '' %><% }) %>. Averages round to the nearest point for the level. The number replaces the raters' average for this season (level, team score, exports); the ratings above are kept.</p>
+        <% if (item.status === 'open') { %><label class="check"><input type="checkbox" name="resolve" value="on" checked> Mark this <%= locals.what || 'item' %> resolved</label><% } %>
+        <div><button class="btn btn-primary btn-small" type="submit">Assign rating</button></div>
+      </form>
+    </details>
+  <% } %>
+</div>

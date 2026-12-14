@@ -6,6 +6,7 @@
   <a class="btn btn-small <%= show === 'open' ? 'btn-primary' : '' %>" href="/reviews/requests">Open</a>
   <a class="btn btn-small <%= show === 'all' ? 'btn-primary' : '' %>" href="/reviews/requests?show=all">All</a>
 </p>
+<datalist id="grade-points"><% levels.GRADES.forEach(function (g) { %><option value="<%= g.points %>"><%= g.label %></option><% }) %></datalist>
 <% if (!requests.length) { %><div class="card"><p class="muted"><%= show === 'all' ? 'No rating requests yet.' : 'No open rating requests.' %></p></div><% } %>
 <% requests.forEach(function (q) { %>
   <section class="card contest" id="request-<%= q.id %>">
@@ -20,6 +21,7 @@
     </p>
     <% if (q.next_game_at) { %><p class="reeval"><strong>Next game</strong> <%= formatDateTime(q.next_game_at) %><% if (new Date(q.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>
     <% if (q.message) { %><blockquote class="contest-message"><%= q.message %></blockquote><% } %>
+    <% if (q.ctx) { %><%- include('_rating-data', { ctx: q.ctx, item: q, action: `/reviews/requests/${q.id}/assign`, show: show, what: 'request' }) %><% } else if (!q.player_id && q.status === 'open') { %><p class="small muted">Add this player to a team (or match them to a listed player) to see and assign a rating.</p><% } %>
     <% if (q.status === 'resolved') { %>
       <p class="small">Resolved<%= q.resolved_by_name ? ` by ${q.resolved_by_name}` : '' %> on <%= fmtDate(q.resolved_at) %><%= q.admin_note ? `: ${q.admin_note}` : '.' %></p>
       <form method="post" action="/reviews/requests/<%= q.id %>" class="inline">

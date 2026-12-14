@@ -4,7 +4,9 @@
 // raters disagree. Open to raters and admins, who can resolve appeals, reply by email, and close or
 // reopen third reviews.
 const express = require('express');
+const config = require('../config');
 const db = require('../db');
+const L = require('../lib/levels');
 const R = require('../lib/ratings');
 const roster = require('../lib/roster');
 const mailer = require('../lib/mailer');
@@ -19,6 +21,132 @@ const id = (req) => Number(req.params.id) || 0;
 const backTo = (req, entry) => (req.body.return_to === 'list' ? '/reviews/third' : `/players/${entry.id}`);
 
 router.get('/reviews', (req, res) => res.redirect('/reviews/appeals'));
+
+// ---------- The player's current rating data, and assigning a new rating ----------
+
+const fmt2 = (v) => (v === null || v === undefined ? '—' : Number(v).toFixed(2));
+const describe = (points) => `${fmt2(points)} (${L.levelForScore(points) || 'no level'})`;
+
+// For each item ({ player_id, season_id }), everything about the player's rating that season: the
+// season entry (teams, overrides), each rating with its rater, and the summary. Keyed "season:player".
+async function ratingContexts(items, user, fallbackSeasonId) {
+  const out = new Map();
+  const bySeason = new Map();
+  for (const it of items) {
+    const sid = it.season_id || fallbackSeasonId;
+    if (!it.player_id || !sid) continue;
+    if (!bySeason.has(sid)) bySeason.set(sid, new Set());
+    bySeason.get(sid).add(it.player_id);
+  }
+  const showNames = user.role === 'admin' || config.showRaterNamesToRaters;
+  for (const [sid, idSet] of bySeason) {
+    const ids = [...idSet];
+    const entries = new Map(
+      (await roster.searchRoster(sid, { includeInactive: true })).filter((p) => idSet.has(p.id)).map((p) => [p.id, p])
+    );
+    const { ratings, categories } = await R.loadRatings({ playerIds: ids, seasonId: sid });
+    const season = await db.one('SELECT id, name FROM seasons WHERE id = $1', [sid]);
+    const assigners = new Map(
+      (await db.many('SELECT id, name FROM users WHERE id = ANY($1::int[])', [[...entries.values()].map((e) => e.points_override_by).filter(Boolean)])).map((u) => [u.id, u.name])
+    );
+    for (const pid of ids) {
+      const entry = entries.get(pid) || null;
+      const mine = ratings.filter((r) => r.player_id === pid);
+      mine.forEach((r, i) => {
+        r.display_name = showNames || r.rater_id === user.id ? r.rater_name : `Rater ${i + 1}`;
+        const main = r.scores.find((x) => x.category_active);
+        r.grade = main && main.gradeInfo ? main.gradeInfo : null;
+      });
+      out.set(`${sid}:${pid}`, {
+        season,
+        entry,
+        ratings: mine,
+        summary: R.summarize(mine, categories, entry || {}),
+        assignedByName: entry && entry.points_override_by ? assigners.get(entry.points_override_by) || null : null,
+      });
+    }
+  }
+  return out;
+}
+
+// Parses "8", "8.5", "8,5" → a number of points 0–20 with at most two decimals, or null.
+function parsePoints(v) {
+  const s = String(v === undefined || v === null ? '' : v).trim().replace(',', '.');
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 0 && n <= L.MAX_POINTS ? n : null;
+}
+
+// Assign a player's points for the season while deciding an appeal or a rating request. The points
+// replace the raters' average (the ratings are kept); an admin's level override is cleared so the
+// level follows the new number.
+async function assignFromReview(req, res, kind) {
+  const table = kind === 'appeal' ? 'rating_contests' : 'rating_requests';
+  const anchor = kind === 'appeal' ? 'appeal' : 'request';
+  const list = kind === 'appeal' ? '/reviews/appeals' : '/reviews/requests';
+  const show = String(req.body.return_show || '');
+  const back = ['all', 'reevaluations'].includes(show) ? `${list}?show=${show}` : list;
+  const item = await db.one(`SELECT * FROM ${table} WHERE id = $1`, [id(req)]);
+  if (!item) return res.redirect(list);
+  const go = () => res.redirect(`${back}#${anchor}-${item.id}`);
+  if (!item.player_id) {
+    req.flash('error', "This request is for someone who isn't listed yet. Add them to a team first, then rate them.");
+    return go();
+  }
+  const seasonId = item.season_id || (req.season && req.season.id);
+  const entry = seasonId ? await roster.seasonPlayer(seasonId, item.player_id) : null;
+  if (!entry) {
+    req.flash('error', "This player isn't on that season's roster, so a rating can't be assigned. Add them to a team first.");
+    return go();
+  }
+  const points = parsePoints(req.body.points);
+  if (points === null) {
+    req.flash('error', `Enter the new rating as a number from 0 to ${L.MAX_POINTS} (up to two decimals), e.g. 8 or 8.5.`);
+    return go();
+  }
+  const note = String(req.body.note || '').trim().slice(0, 1000) || null;
+  const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId });
+  const before = R.summarize(ratings, categories, entry);
+  const previous = before.avgOverall;
+  const resolve = req.body.resolve === 'on';
+  const what = kind === 'appeal' ? 'appeal' : 'rating request';
+  const record = `New rating ${describe(points)}${previous === null ? '' : `, was ${describe(previous)}`}.${note ? ` ${note}` : ''}`;
+  await db.tx(async (c) => {
+    await c.query(
+      `UPDATE season_players SET points_override = $1, points_override_note = $2, points_override_by = $3, points_override_at = now(),
+              level_override = NULL, level_override_note = NULL, updated_at = now()
+        WHERE id = $4`,
+      [points, note || `Decided on a ${what} (#${item.id}).`, req.user.id, entry.season_player_id]
+    );
+    await c.query(
+      `UPDATE ${table} SET assigned_points = $1, previous_points = $2${resolve ? ", status = 'resolved', resolved_by = $4, resolved_at = now(), admin_note = $5" : ''} WHERE id = $3`,
+      resolve ? [points, previous, item.id, req.user.id, record] : [points, previous, item.id]
+    );
+    await audit(req.user.id, 'rating_assigned', 'player', entry.id, {
+      season_id: seasonId, [`${anchor}_id`]: item.id, points, previous, note,
+      cleared_level_override: entry.level_override || undefined, resolved: resolve,
+    }, c);
+  });
+  req.flash('success', `${entry.first_name} ${entry.last_name}'s rating is now ${describe(points)}${previous === null ? '' : ` (was ${describe(previous)})`}${resolve ? ` and the ${what} is resolved` : ''}.`);
+  return go();
+}
+
+router.post('/reviews/appeals/:id/assign', (req, res) => assignFromReview(req, res, 'appeal'));
+router.post('/reviews/requests/:id/assign', (req, res) => assignFromReview(req, res, 'request'));
+
+// Clear an assigned rating: the player goes back to the raters' average.
+router.post('/reviews/players/:id/assigned', async (req, res) => {
+  if (!req.season) return res.redirect(`/players/${id(req)}`);
+  const entry = await roster.seasonPlayer(req.season.id, id(req));
+  if (!entry || entry.points_override === null) return res.redirect(`/players/${id(req)}`);
+  await db.query(
+    'UPDATE season_players SET points_override = NULL, points_override_note = NULL, points_override_by = NULL, points_override_at = NULL, updated_at = now() WHERE id = $1',
+    [entry.season_player_id]
+  );
+  await audit(req.user.id, 'assigned_rating_cleared', 'player', entry.id, { season_id: req.season.id, points: Number(entry.points_override) });
+  req.flash('success', "Assigned rating cleared. The player's rating is the raters' average again.");
+  res.redirect(`/players/${entry.id}`);
+});
 
 // Counts for the Reviews tabs.
 router.use('/reviews', async (req, res, next) => {
@@ -56,6 +184,8 @@ router.get('/reviews/appeals', async (req, res) => {
       )
     : [];
   for (const c of contests) c.replies = replies.filter((r) => r.appeal_id === c.id);
+  const contexts = await ratingContexts(contests, req.user, req.season && req.season.id);
+  for (const c of contests) c.ctx = contexts.get(`${c.season_id || (req.season && req.season.id)}:${c.player_id}`) || null;
   res.render('reviews/appeals', { title: 'Rating appeals', contests, show, counts, formatDateTime: formatDateTime });
 });
 
@@ -185,6 +315,8 @@ router.get('/reviews/requests', async (req, res) => {
       ORDER BY (q.status = 'open') DESC, q.next_game_at ASC NULLS LAST, q.created_at DESC
       LIMIT 200`
   );
+  const contexts = await ratingContexts(requests, req.user, req.season && req.season.id);
+  for (const q of requests) q.ctx = q.player_id ? contexts.get(`${q.season_id || (req.season && req.season.id)}:${q.player_id}`) || null : null;
   res.render('reviews/requests', { title: 'Rating requests', requests, show, formatDateTime });
 });
 

@@ -19,7 +19,7 @@
   <div class="hero-level">
     <%- include('../partials/level', { level: summary.level, big: true }) %>
     <div class="small muted">
-      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.count) { %>Avg score <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else { %>No ratings yet<% } %>
+      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.assigned) { %>Assigned <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.count) { %>Avg score <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else { %>No ratings yet<% } %>
     </div>
   </div>
 </section>
@@ -111,11 +111,25 @@
     </div>
     <% } %>
     <dl class="dl dl-inline">
-      <dt><%= categories.length > 1 ? 'Weighted overall' : 'Average rating' %></dt><dd><strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: summary.calculatedLevel }) %></dd>
+      <dt><%= categories.length > 1 ? 'Weighted overall' : 'Average rating' %></dt><dd><strong><%= fmt(summary.ratersAverage) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: summary.calculatedLevel }) %><% if (summary.assigned) { %> <span class="muted small">(replaced by the assigned rating below)</span><% } %></dd>
       <% if (summary.overridden) { %>
         <dt>Admin final level</dt><dd><%- include('../partials/level', { level: player.level_override }) %> <span class="muted small"><%= player.level_override_note || '' %></span></dd>
       <% } %>
     </dl>
+  <% } %>
+  <% if (summary.assigned) { %>
+    <div class="assigned-box">
+      <p><strong>Assigned rating: <%= fmt(summary.assignedPoints) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: levels.levelForScore(summary.assignedPoints) }) %></p>
+      <p class="small muted">Set<%= locals.assignedByName ? ` by ${assignedByName}` : '' %><%= player.points_override_at ? ` on ${fmtDate(player.points_override_at)}` : '' %> when deciding an appeal or rating request. It replaces the raters' average for this season (level, team score and exports).</p>
+      <% if (player.points_override_note) { %><p class="pre small"><%= player.points_override_note %></p><% } %>
+      <% if (currentUser.canRate || isAdmin) { %>
+        <form method="post" action="/reviews/players/<%= player.id %>/assigned" class="inline" data-confirm="Clear the assigned rating? The player goes back to the raters' average.">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="action" value="clear">
+          <button class="btn btn-small" type="submit">Clear assigned rating</button>
+        </form>
+      <% } %>
+    </div>
   <% } %>
 </section>
 
@@ -149,7 +163,7 @@
           <td><%= h.teams || '—' %></td>
           <td class="num hide-sm"><%= h.jersey_number || '' %></td>
           <td class="num"><%= fmt(h.summary.avgOverall) %></td>
-          <td><%- include('../partials/level', { level: h.summary.count || h.summary.overridden ? h.summary.level : null }) %></td>
+          <td><%- include('../partials/level', { level: h.summary.rated ? h.summary.level : null }) %></td>
           <td class="num"><% if (delta === null) { %>—<% } else if (Math.abs(delta) < 0.005) { %>0.00<% } else { %><span class="<%= delta > 0 ? 'trend-up' : 'trend-down' %>"><%= delta > 0 ? '▲' : '▼' %> <%= Math.abs(delta).toFixed(2) %></span><% } %></td>
           <td class="num hide-sm"><%= h.summary.count %></td>
         </tr>

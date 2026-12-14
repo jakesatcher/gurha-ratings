@@ -337,6 +337,7 @@ router.get('/players/:id', requireAuth, async (req, res) => {
     mySuggestion: req.user.isPlayer && req.season
       ? await db.one(`SELECT * FROM rating_suggestions WHERE season_id = $1 AND player_id = $2 AND user_id = $3 ORDER BY id DESC LIMIT 1`, [req.season.id, base.id, req.user.id])
       : null,
+    assignedByName: entry && entry.points_override_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [entry.points_override_by])) || {}).name : null,
     addedByName: base.added_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [base.added_by])) || {}).name : null,
     // Admins can match a rater-added player to the rostered player they really are.
     matchChoices: base.added_by && req.user.role === 'admin' && req.season
@@ -510,7 +511,7 @@ async function exportRows(req) {
           number: jersey || '',
           rating: s.avgOverall,
           level: s.level,
-          overridden: s.overridden,
+          overridden: s.overridden || s.assigned,
           playerId: p.id,
         });
       }
@@ -522,7 +523,7 @@ async function exportRows(req) {
   if (!teamId && !leagueParam) {
     for (const p of data.unassigned) {
       const s = data.summaries.get(p.id);
-      rows.push({ league: '', team: 'No team', player: `${p.last_name}, ${p.first_name}`, number: '', rating: s.avgOverall, level: s.level, overridden: s.overridden, playerId: p.id });
+      rows.push({ league: '', team: 'No team', player: `${p.last_name}, ${p.first_name}`, number: '', rating: s.avgOverall, level: s.level, overridden: s.overridden || s.assigned, playerId: p.id });
     }
   }
   const scope = teamId ? (rows[0] ? rows[0].team : 'Team') : leagueParam ? (leagueParam === NO_LEAGUE ? 'No league' : leagueParam) : 'All leagues';

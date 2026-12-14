@@ -7,6 +7,7 @@
   <a class="btn btn-small <%= show === 'reevaluations' ? 'btn-primary' : '' %>" href="/reviews/appeals?show=reevaluations">Reevaluations (<%= counts.reevaluations %>)</a>
   <a class="btn btn-small <%= show === 'all' ? 'btn-primary' : '' %>" href="/reviews/appeals?show=all">All</a>
 </p>
+<datalist id="grade-points"><% levels.GRADES.forEach(function (g) { %><option value="<%= g.points %>"><%= g.label %></option><% }) %></datalist>
 <% if (!contests.length) { %><div class="card"><p class="muted"><%= show === 'all' ? 'No appeals yet.' : show === 'reevaluations' ? 'No open reevaluation requests.' : 'No open appeals.' %></p></div><% } %>
 <% contests.forEach(function (c) { %>
   <section class="card contest" id="appeal-<%= c.id %>">
@@ -18,6 +19,7 @@
     <% if (c.requested_level) { %><p>Thinks the rating should be <%- include('../partials/level', { level: c.requested_level }) %></p><% } %>
     <% if (c.reevaluation) { %><p class="reeval"><strong>Reevaluation requested</strong> · next game <strong><%= c.next_game_at ? formatDateTime(c.next_game_at) : 'not given' %></strong><% if (c.next_game_at && new Date(c.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>
     <blockquote class="contest-message"><%= c.message %></blockquote>
+    <% if (c.ctx) { %><%- include('_rating-data', { ctx: c.ctx, item: c, action: `/reviews/appeals/${c.id}/assign`, show: show, what: 'appeal' }) %><% } %>
     <% if (c.replies.length) { %>
       <h3 class="small">Emails sent (<%= c.replies.length %>)</h3>
       <ul class="reply-list">

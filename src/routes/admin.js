@@ -181,7 +181,7 @@ router.get('/players', async (req, res) => {
       where = `WHERE lower(p.first_name || ' ' || p.last_name) LIKE $2 OR lower(p.last_name || ', ' || p.first_name) LIKE $2`;
     }
     players = await db.many(
-      `SELECT p.*, r.season_player_id, r.jersey_number, r.position, r.level_override, r.team, r.division, r.memberships,
+      `SELECT p.*, r.season_player_id, r.jersey_number, r.position, r.level_override, r.points_override, r.team, r.division, r.memberships,
               (SELECT count(DISTINCT season_id) FROM season_players x WHERE x.player_id = p.id)::int AS season_count
          FROM players p
          LEFT JOIN (${roster.ROSTER_SELECT} WHERE sp.season_id = $1) r ON r.id = p.id

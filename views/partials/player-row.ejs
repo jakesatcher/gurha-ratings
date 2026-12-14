@@ -15,7 +15,7 @@
         <span class="player-meta"><%= ({F:'Forward',D:'Defense',G:'Goalie'})[p.position] %></span>
       <% } %>
       <% if (p.added_note) { %><span class="player-meta player-note">“<%= p.added_note %>”</span><% } %>
-      <span class="player-meta"><%= s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : 'No ratings yet' %></span>
+      <span class="player-meta"><%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) + (s.count ? ' · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : '') : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : 'No ratings yet' %></span>
     </span>
     <span class="player-score"><%- include('level', { level: s.level }) %></span>
   </a>
