@@ -22,6 +22,16 @@ function createApp() {
   app.set('trust proxy', 1); // Railway terminates TLS at its proxy
   app.disable('x-powered-by');
 
+  // Keep the whole site out of search engines: every response (pages, exports, files, redirects from
+  // old hostnames) says noindex, and robots.txt asks crawlers not to crawl at all.
+  app.use((req, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet, noimageindex');
+    next();
+  });
+  app.get('/robots.txt', (req, res) => {
+    res.type('text/plain').set('Cache-Control', 'public, max-age=86400').send('User-agent: *\nDisallow: /\n');
+  });
+
   app.use(
     helmet({
       contentSecurityPolicy: {

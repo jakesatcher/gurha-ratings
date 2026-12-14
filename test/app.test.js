@@ -2082,3 +2082,16 @@ test('league names: a season on the old names converts to today\'s, caps and rul
   assert.strictEqual(move.headers.location, `/reports/teams?team=${low.id}`);
   assert.strictEqual((await h.db.one('SELECT division FROM teams WHERE id = $1', [low.id])).division, 'D1');
 });
+
+test('the site asks search engines not to index or crawl it', async () => {
+  const robots = await h.request(app).get('/robots.txt');
+  assert.strictEqual(robots.status, 200);
+  assert.match(robots.headers['content-type'], /text\/plain/);
+  assert.match(robots.text, /User-agent: \*\nDisallow: \/\n/);
+  for (const url of ['/', '/how-it-works', '/login', '/static/favicon.svg', '/healthz', '/no-such-page']) {
+    const res = await h.request(app).get(url);
+    assert.match(res.headers['x-robots-tag'] || '', /noindex/, `${url} sends X-Robots-Tag`);
+  }
+  const home = await h.request(app).get('/');
+  assert.match(home.text, /<meta name="robots" content="noindex, nofollow">/);
+});
