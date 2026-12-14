@@ -65,7 +65,7 @@
     if (cap != null && score > cap) issues.push('Team points ' + f2(score) + ' are ' + f2(score - cap) + ' over the ' + f2(cap) + ' cap.');
     var r = team && team.rules;
     var ex = team ? team.ex : [];
-    var checked = entries.filter(function (e) { var i = info(e); return !e.sub && !i.goalie && i.rating != null; });
+    var checked = entries.filter(function (e) { var i = info(e); return !i.goalie && i.rating != null; });
     var exempt = function (e) { return e.id != null && ex.indexOf(e.id) !== -1; };
     if (r && r.mx != null) {
       checked.forEach(function (e) {
@@ -73,7 +73,7 @@
         if (i.rating <= r.mx) return;
         if (exempt(e)) { flags[e.key] = 'exempt'; return; }
         flags[e.key] = 'over-max';
-        issues.push(i.name + ' is rated ' + f2(i.rating) + ', above the highest rating allowed (' + f2(r.mx) + ').');
+        issues.push(i.name + (e.sub ? ' (sub)' : '') + ' is rated ' + f2(i.rating) + ', above the highest rating allowed (' + f2(r.mx) + ').');
       });
     }
     if (r && r.tr != null && r.mt != null) {

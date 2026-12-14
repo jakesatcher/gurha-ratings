@@ -19,7 +19,7 @@
     <li><strong>Highest rating allowed:</strong> <%= lr.maxRating !== null && lr.maxRating !== undefined ? fmt(lr.maxRating) : 'not set' %></li>
     <li><strong>Players over a rating:</strong> <%= lr.topRating !== null && lr.topRating !== undefined ? `at most ${lr.maxTop} rated over ${fmt(lr.topRating)}` : 'not set' %></li>
   </ul>
-  <p class="small muted">Goalies, subs and unrated players aren't checked; goalies don't count toward the points. Admins can exempt a player from the rating rules on the team's page.</p>
+  <p class="small muted">Every rated player is checked against the rating rules, subs included; goalies and unrated players aren't. Subs and goalies don't count toward the points. Admins can exempt a player from the rating rules on the team's page.</p>
   <% if (currentUser.role === 'admin') { %>
     <form method="post" action="/admin/league-rules" class="rules-form">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">

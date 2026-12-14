@@ -55,17 +55,18 @@ async function exceptionsFor(seasonId) {
 const f2 = (n) => Number(n).toFixed(2);
 
 // Checks a team against its league's rules: the points cap, the highest rating allowed, and how many
-// players may be rated over the threshold. Only rated regular players who aren't goalies are checked;
-// an exception exempts a player from the two rating rules (their points still count).
+// players may be rated over the threshold. Every rated player who isn't a goalie is checked, subs
+// included (subs still don't count toward the points); an exception exempts a player from the two
+// rating rules (their points still count).
 // Returns { ok, issues: [text], flags: Map(player id → 'over-max' | 'over-top' | 'exempt'), topCount }.
 function compliance({ players, summaries, isSub, isGoalie = () => false, exceptions = new Map(), rules, score, cap }) {
   const issues = [];
   const flags = new Map();
-  const name = (p) => `${p.first_name} ${p.last_name}`;
+  const name = (p) => `${p.first_name} ${p.last_name}${isSub(p) ? ' (sub)' : ''}`;
   if (cap !== null && cap !== undefined && score !== null && score > Number(cap)) {
     issues.push(`Team points ${f2(score)} are ${f2(score - Number(cap))} over the ${f2(cap)} cap.`);
   }
-  const checked = players.filter((p) => !isSub(p) && !isGoalie(p) && summaries.get(p.id).avgOverall !== null);
+  const checked = players.filter((p) => !isGoalie(p) && summaries.get(p.id).avgOverall !== null);
   const rating = (p) => summaries.get(p.id).avgOverall;
   const r = rules || {};
   let topCount = 0;

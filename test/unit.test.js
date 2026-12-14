@@ -131,3 +131,30 @@ test('team score colour: green at/under the limit, yellow ≤5 over, orange ≤1
   assert.deepStrictEqual(['D2', 'D1', 'C2', 'C1B2', 'C1/B2', 'B1A2', 'A', 'BEG', 'D3', 'D1C2', 'Rec League', ''].map((d) => autoCap(d) && autoCap(d).cap),
     [85, 85, 136, 187, 187, 238, 340, 0, 34, 136, null, null]); // league "D2" is the old name for today's D1
 });
+
+test('compliance: subs are checked against the rating rules (but not the points); goalies are not', () => {
+  const { compliance, teamScore } = require('../src/lib/teamscore');
+  const players = [
+    { id: 1, first_name: 'Reg', last_name: 'Ular' },
+    { id: 2, first_name: 'Sam', last_name: 'Sub', sub: true },
+    { id: 3, first_name: 'Gil', last_name: 'Goalie', goalie: true },
+    { id: 4, first_name: 'Tia', last_name: 'Top', sub: true },
+  ];
+  const summaries = new Map([[1, { avgOverall: 4.5 }], [2, { avgOverall: 6 }], [3, { avgOverall: 7 }], [4, { avgOverall: 4.2 }]]);
+  const isSub = (p) => Boolean(p.sub);
+  const isGoalie = (p) => Boolean(p.goalie);
+  const ts = teamScore(players, summaries, isSub, isGoalie);
+  assert.strictEqual(ts.score, 4.5, 'subs and goalies still don\'t count toward the points');
+  const c = compliance({ players, summaries, isSub, isGoalie, rules: { maxRating: 5, topRating: 4, maxTop: 2 }, score: ts.score, cap: 40 });
+  assert.strictEqual(c.flags.get(2), 'over-max');
+  assert.strictEqual(c.flags.get(4), 'over-top');
+  assert.strictEqual(c.flags.has(3), false);
+  assert.strictEqual(c.topCount, 3);
+  assert.deepStrictEqual(c.issues, [
+    'Sam Sub (sub) is rated 6.00, above the highest rating allowed (5.00).',
+    '3 players are rated over 4.00; 2 are allowed.',
+  ]);
+  const exempt = compliance({ players, summaries, isSub, isGoalie, exceptions: new Map([[2, { reason: 'x' }]]), rules: { maxRating: 5 }, score: ts.score, cap: 40 });
+  assert.strictEqual(exempt.flags.get(2), 'exempt');
+  assert.strictEqual(exempt.ok, true);
+});
