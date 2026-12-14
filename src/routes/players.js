@@ -115,7 +115,7 @@ router.get('/leagues/:key', requireAuth, async (req, res) => {
   const data = await browseData(req.season, req.user.id);
   const league = data.leagues.find((l) => l.key === leagueKey(req.params.key === NO_LEAGUE ? null : req.params.key));
   if (!league) return res.status(404).render('error', { title: 'Not found', message: `That league isn't in ${req.season.name}.` });
-  res.render('players/league', { title: league.name, league });
+  res.render('players/league', { title: league.name, league, leagueNames: data.leagues.map((l) => l.division).filter(Boolean) });
 });
 
 router.get('/teams/:id', requireAuth, async (req, res) => {
@@ -145,6 +145,7 @@ router.get('/teams/:id', requireAuth, async (req, res) => {
     mine,
     rated,
     ratedByMe: players.filter((p) => mine.has(p.id)).length,
+    leagueNames: (await db.many('SELECT DISTINCT division FROM teams WHERE season_id = $1 AND division IS NOT NULL ORDER BY division', [team.season_id])).map((r) => r.division),
   });
 });
 

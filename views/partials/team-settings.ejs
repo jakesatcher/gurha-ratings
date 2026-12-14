@@ -1,0 +1,33 @@
+<%# Admin: rename a team, move it to another league, or delete it (players are kept). Locals: team, leagueNames, playerCount. %>
+<section class="card" id="team-settings">
+  <h2>Team settings</h2>
+  <form method="post" action="/admin/teams/<%= team.id %>" class="inline-form team-settings-form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="back" value="/teams/<%= team.id %>">
+    <label>Team name <input name="name" required maxlength="100" value="<%= team.name %>" autocomplete="off"></label>
+    <label>League
+      <select name="division">
+        <% const names = (leagueNames || []).slice(); if (team.division && names.indexOf(team.division) === -1) names.push(team.division); %>
+        <% names.forEach(function (n) { %><option value="<%= n %>"<%= team.division === n ? ' selected' : '' %>><%= n %></option><% }) %>
+        <option value=""<%= team.division ? '' : ' selected' %>>No league</option>
+      </select></label>
+    <button class="btn btn-primary" type="submit">Save</button>
+  </form>
+  <details class="new-league">
+    <summary class="small">Move to a new league</summary>
+    <form method="post" action="/admin/teams/<%= team.id %>" class="inline-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="back" value="/teams/<%= team.id %>">
+      <input type="hidden" name="name" value="<%= team.name %>">
+      <input name="division" required maxlength="100" placeholder="New league name" aria-label="New league name" autocomplete="off">
+      <button class="btn" type="submit">Move</button>
+    </form>
+  </details>
+  <p class="small muted">Moving a team takes its players, captain and exceptions with it; the new league's cap and rules apply from then on.</p>
+  <form method="post" action="/admin/teams/<%= team.id %>/delete" data-confirm="Delete <%= team.name %>? Its <%= playerCount %> player<%= playerCount === 1 ? '' : 's' %> stay on the season roster with their ratings (without this team), and you can add them to another team.">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="back" value="/teams/<%= team.id %>">
+    <button class="btn btn-small btn-danger" type="submit">Delete team</button>
+    <span class="small muted">Players are kept, with their ratings, numbers and positions.</span>
+  </form>
+</section>

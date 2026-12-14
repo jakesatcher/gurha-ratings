@@ -124,5 +124,6 @@
   <% } %>
 </section>
 <% } %>
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><%- include('../partials/team-settings', { team: team, leagueNames: leagueNames, playerCount: players.length }) %><% } %>
 <div class="feed-ad"><%- include('../partials/ad', { slot: 'feed' }) %></div>
 <%- include('../partials/foot') %>

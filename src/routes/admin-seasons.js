@@ -307,29 +307,81 @@ router.post('/seasons/:id/delete', async (req, res) => {
 
 // ---------- Teams ----------
 
+const cleanTeamName = (v) => String(v || '').replace(/[\u0000-\u001F\u007F<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+const cleanLeague = (v) => cleanTeamName(v) || null;
+
+// Where to go after a team change: a same-site path from the form, else the fallback.
+function teamBack(req, fallback) {
+  const b = String(req.body.back || '');
+  return b.startsWith('/') && !b.startsWith('//') && !/[\\\s<>"]/.test(b) ? b : fallback;
+}
+
+// Add a team to a season (the season being viewed unless the form names one).
+router.post('/teams', async (req, res) => {
+  const season = await db.one('SELECT * FROM seasons WHERE id = $1', [Number(req.body.season_id) || (req.season && req.season.id) || 0]);
+  if (!season) return res.redirect('/admin/seasons');
+  const back = teamBack(req, `/admin/seasons/${season.id}`);
+  if (season.archived_at) {
+    req.flash('error', `${season.name} is archived, so teams can't be added.`);
+    return res.redirect(back);
+  }
+  const name = cleanTeamName(req.body.name);
+  const division = cleanLeague(req.body.division);
+  if (!name) {
+    req.flash('error', 'Team name is required.');
+    return res.redirect(back);
+  }
+  if (await db.one('SELECT 1 FROM teams WHERE season_id = $1 AND lower(name) = lower($2)', [season.id, name])) {
+    req.flash('error', `${season.name} already has a team named "${name}".`);
+    return res.redirect(back);
+  }
+  const team = await db.one('INSERT INTO teams (season_id, name, division) VALUES ($1, $2, $3) RETURNING *', [season.id, name, division]);
+  await audit(req.user.id, 'team_created', 'team', team.id, { name, division, season_id: season.id });
+  req.flash('success', `Team "${name}" added${division ? ` to ${division}` : ''}. Add players from its page.`);
+  res.redirect(req.body.back ? back : `/teams/${team.id}`);
+});
+
+// Rename a team or move it to another league (division). Its players, captain and exceptions go with it;
+// the new league's cap and rules apply from now on.
 router.post('/teams/:id', async (req, res) => {
   const team = await db.one('SELECT * FROM teams WHERE id = $1', [id(req)]);
   if (!team) return res.redirect('/admin/seasons');
-  const name = String(req.body.name || '').trim().slice(0, 100);
-  const division = String(req.body.division || '').trim().slice(0, 100) || null;
+  const back = teamBack(req, `/admin/seasons/${team.season_id}`);
+  const name = cleanTeamName(req.body.name);
+  const division = cleanLeague(req.body.division);
   const clash = name && (await db.one('SELECT 1 FROM teams WHERE season_id = $1 AND lower(name) = lower($2) AND id <> $3', [team.season_id, name, team.id]));
   if (!name || clash) {
     req.flash('error', name ? `This season already has a team named "${name}".` : 'Team name is required.');
-  } else {
-    await db.query('UPDATE teams SET name = $1, division = $2, updated_at = now() WHERE id = $3', [name, division, team.id]);
-    await audit(req.user.id, 'team_updated', 'team', team.id, { name, division });
-    req.flash('success', `Team "${name}" saved.`);
+    return res.redirect(back);
   }
-  res.redirect(`/admin/seasons/${team.season_id}`);
+  await db.query('UPDATE teams SET name = $1, division = $2, updated_at = now() WHERE id = $3', [name, division, team.id]);
+  const moved = (team.division || null) !== division;
+  await audit(req.user.id, moved ? 'team_moved' : 'team_updated', 'team', team.id, { name, division, from_division: team.division || null });
+  req.flash('success', moved ? `${name} moved from ${team.division || 'No league'} to ${division || 'No league'}. Its players came with it.` : `Team "${name}" saved.`);
+  res.redirect(back);
 });
 
+// Delete a team but keep its players: each stays on the season roster (with their ratings). A player whose
+// only team this was keeps their number and position with no team; a player on other teams just loses
+// this spot.
 router.post('/teams/:id/delete', async (req, res) => {
   const team = await db.one('SELECT * FROM teams WHERE id = $1', [id(req)]);
   if (!team) return res.redirect('/admin/seasons');
-  await db.query('DELETE FROM teams WHERE id = $1', [team.id]);
-  await audit(req.user.id, 'team_deleted', 'team', team.id, { name: team.name, season_id: team.season_id });
-  req.flash('success', `Team "${team.name}" deleted. Its players stay on the season roster.`);
-  res.redirect(`/admin/seasons/${team.season_id}`);
+  const kept = await db.tx(async (c) => {
+    const { rowCount } = await c.query(
+      `UPDATE team_rosters tr SET team_id = NULL, is_sub = false, updated_at = now()
+        WHERE tr.team_id = $1
+          AND NOT EXISTS (SELECT 1 FROM team_rosters x WHERE x.season_player_id = tr.season_player_id AND x.id <> tr.id AND (x.team_id IS NULL OR x.team_id <> $1))`,
+      [team.id]
+    );
+    const { rows } = await c.query(`SELECT count(*)::int AS n FROM team_rosters WHERE team_id = $1`, [team.id]);
+    await c.query('DELETE FROM teams WHERE id = $1', [team.id]);
+    await audit(req.user.id, 'team_deleted', 'team', team.id, { name: team.name, division: team.division, season_id: team.season_id, players_without_team: rowCount, players_on_other_teams: rows[0].n }, c);
+    return rowCount + rows[0].n;
+  });
+  req.flash('success', `Team "${team.name}" deleted. Its ${kept} player${kept === 1 ? '' : 's'} stay on the ${(await db.one('SELECT name FROM seasons WHERE id = $1', [team.season_id])).name} roster with their ratings.`);
+  const back = teamBack(req, `/admin/seasons/${team.season_id}`);
+  res.redirect(back.startsWith(`/teams/${team.id}`) ? (team.division ? `/leagues/${encodeURIComponent(team.division)}` : '/players') : back);
 });
 
 // ---------- SportsEngine browser ----------

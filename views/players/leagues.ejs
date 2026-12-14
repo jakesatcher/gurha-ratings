@@ -16,6 +16,8 @@
   <div><span class="sb-num"><%= leagues.length %></span><span class="sb-label">Leagues</span></div>
 </div>
 
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><%- include('../partials/add-team', { leagueNames: leagues.map(function (l) { return l.division; }).filter(Boolean), open: !leagues.length }) %><% } %>
+
 <% if (!leagues.length) { %>
   <div class="card center">
     <p>No teams in <strong><%= season.name %></strong> yet.</p>

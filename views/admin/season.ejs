@@ -35,17 +35,29 @@
 
 <section class="card">
   <h2>Teams (<%= teams.length %>)</h2>
-  <% if (!teams.length) { %><p class="muted">No teams yet. Teams are created when you add or import players.</p><% } %>
+  <% if (!teams.length) { %><p class="muted">No teams yet. Add one below, or they're created when you add or import players.</p><% } %>
+  <p class="small muted">Change a team's league to move it (its players come with it). Deleting a team keeps its players on the roster.</p>
   <% teams.forEach(function (t) { %>
     <form method="post" action="/admin/teams/<%= t.id %>" class="inline-form team-row">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <input name="name" value="<%= t.name %>" aria-label="Team name" required maxlength="100">
-      <input name="division" value="<%= t.division || '' %>" aria-label="Division" placeholder="Division" maxlength="100">
+      <input name="division" value="<%= t.division || '' %>" aria-label="League" placeholder="League" maxlength="100" list="season-leagues">
       <span class="small muted nowrap"><%= t.player_count %> players<%= t.external_id ? ' · SE' : '' %></span>
       <button class="btn btn-small" type="submit">Save</button>
-      <button class="btn btn-small btn-danger" type="submit" formaction="/admin/teams/<%= t.id %>/delete" data-confirm-click="Delete team <%= t.name %>? Its players stay on the roster without a team.">Delete</button>
+      <button class="btn btn-small btn-danger" type="submit" formaction="/admin/teams/<%= t.id %>/delete" data-confirm-click="Delete team <%= t.name %>? Its players stay on the roster, with their ratings, without this team.">Delete</button>
     </form>
   <% }) %>
+  <datalist id="season-leagues"><% [...new Set(teams.map(function (t) { return t.division; }).filter(Boolean))].sort().forEach(function (d) { %><option value="<%= d %>"></option><% }) %></datalist>
+  <% if (!s.archived_at) { %>
+  <form method="post" action="/admin/teams" class="inline-form team-row add-team-row">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="season_id" value="<%= s.id %>">
+    <input type="hidden" name="back" value="/admin/seasons/<%= s.id %>">
+    <input name="name" aria-label="New team name" placeholder="New team name" required maxlength="100">
+    <input name="division" aria-label="League" placeholder="League" maxlength="100" list="season-leagues">
+    <button class="btn btn-small btn-primary" type="submit">Add team</button>
+  </form>
+  <% } %>
 </section>
 
 <div class="grid-2">

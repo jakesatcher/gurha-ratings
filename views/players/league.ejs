@@ -8,6 +8,8 @@
   <%- include('../partials/level', { level: league.stats.level, big: true }) %>
 </div>
 
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><%- include('../partials/add-team', { leagueNames: leagueNames, division: league.division || '', back: undefined }) %><% } %>
+
 <div class="team-grid">
   <% league.teams.forEach(function (t) { %>
     <a class="team-card" href="/teams/<%= t.id %>">

@@ -1,0 +1,14 @@
+<%# Admin: add a team to the season being viewed. Locals: leagueNames, division (prefill), back. %>
+<details class="card add-team"<%= locals.open ? ' open' : '' %>>
+  <summary><strong>+ Add a team</strong> <span class="small muted">to <%= season.name %></span></summary>
+  <form method="post" action="/admin/teams" class="inline-form add-team-form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="season_id" value="<%= season.id %>">
+    <% if (locals.back) { %><input type="hidden" name="back" value="<%= back %>"><% } %>
+    <label>Team name <input name="name" required maxlength="100" autocomplete="off"></label>
+    <label>League <input name="division" maxlength="100" list="league-names" value="<%= locals.division || '' %>" placeholder="e.g. D2" autocomplete="off"></label>
+    <button class="btn btn-primary" type="submit">Add team</button>
+  </form>
+  <p class="small muted">Pick an existing league or type a new one. Add players from the team's page afterwards.</p>
+  <datalist id="league-names"><% (leagueNames || []).forEach(function (n) { %><option value="<%= n %>"></option><% }) %></datalist>
+</details>

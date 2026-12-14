@@ -1942,3 +1942,55 @@ test('ratings carry over automatically: a season imported without "bring in" sti
   await h.post(rater, `/players/${carl.id}/rate`, fullRating({ season_id: String(next.id), [S]: 'C2:M' }));
   assert.match((await admin.get(`/players/${carl.id}`)).text, /Avg score <strong>8\.00/);
 });
+
+test('teams: admins add teams, move them between leagues, and delete them while keeping the players', async () => {
+  await h.createUser({ email: 'tm-admin@test.com', name: 'Tm Admin', role: 'admin' });
+  await h.createUser({ email: 'tm-rater@test.com', name: 'Tm Rater', role: 'rater' });
+  const admin = await h.login(app, 'tm-admin@test.com');
+  const rater = await h.login(app, 'tm-rater@test.com');
+  const season = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  await h.post(admin, '/admin/players', { first_name: 'Mo', last_name: 'Mover', team: 'Movers', division: 'D3', jersey_number: '11', position: 'D' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Two', last_name: 'Teams', team: 'Movers', division: 'D3', jersey_number: '12' }, '/admin/players/new');
+  const mo = await h.db.one(`SELECT id FROM players WHERE last_name = 'Mover'`);
+  const two = await h.db.one(`SELECT id FROM players WHERE last_name = 'Teams'`);
+  await h.post(rater, `/players/${mo.id}/rate`, fullRating({ [S]: 'D1:M' }));
+  const movers = await h.db.one(`SELECT * FROM teams WHERE name = 'Movers' AND season_id = $1`, [season.id]);
+
+  // Add a team from the leagues page
+  assert.match((await admin.get('/players')).text, /\+ Add a team/);
+  assert.doesNotMatch((await rater.get('/players')).text, /\+ Add a team/);
+  const add = await h.post(admin, '/admin/teams', { season_id: String(season.id), name: 'Brand New', division: 'D3' }, '/players');
+  const fresh = await h.db.one(`SELECT * FROM teams WHERE name = 'Brand New' AND season_id = $1`, [season.id]);
+  assert.strictEqual(add.headers.location, `/teams/${fresh.id}`);
+  assert.strictEqual(fresh.division, 'D3');
+  assert.match((await admin.get(`/teams/${fresh.id}`)).text, /Team settings/);
+  assert.match((await admin.get('/leagues/D3')).text, /Brand New/);
+  assert.match((await h.post(admin, '/admin/teams', { season_id: String(season.id), name: 'brand new', division: 'D1' }, '/players').then((r) => admin.get(r.headers.location))).text, /already has a team named/);
+  assert.strictEqual((await h.post(rater, '/admin/teams', { season_id: String(season.id), name: 'Sneaky' })).status, 403);
+  // Two Teams is on both
+  await h.post(admin, `/teams/${fresh.id}/roster`, { player_id: String(two.id), jersey_number: '7' }, `/teams/${fresh.id}/roster/new`);
+
+  // Move Movers to another league: players and rating come along
+  const move = await h.post(admin, `/admin/teams/${movers.id}`, { name: 'Movers', division: 'C1B2', back: `/teams/${movers.id}` }, `/teams/${movers.id}`);
+  assert.strictEqual(move.headers.location, `/teams/${movers.id}`);
+  assert.match((await admin.get(move.headers.location)).text, /Movers moved from D3 to C1B2/);
+  assert.strictEqual((await h.db.one('SELECT division FROM teams WHERE id = $1', [movers.id])).division, 'C1B2');
+  assert.match((await admin.get('/leagues/C1B2')).text, /Movers/);
+  assert.match((await admin.get(`/teams/${movers.id}`)).text, /Mover, Mo/);
+
+  // Delete it: players stay on the season roster with their ratings
+  const del = await h.post(admin, `/admin/teams/${movers.id}/delete`, { back: `/teams/${movers.id}` }, `/teams/${movers.id}`);
+  assert.strictEqual(del.headers.location, '/leagues/C1B2');
+  assert.match((await admin.get('/players')).text, /Team &#34;Movers&#34; deleted. Its 2 players stay on the/);
+  assert.strictEqual(await h.db.one('SELECT id FROM teams WHERE id = $1', [movers.id]), null);
+  const moSpots = await h.db.many(`SELECT tr.team_id, tr.jersey_number, tr.position FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [mo.id, season.id]);
+  assert.deepStrictEqual(moSpots.map((x) => [x.team_id, x.jersey_number, x.position]), [[null, '11', 'D']], 'kept with no team, number and position');
+  const twoSpots = await h.db.many(`SELECT tr.team_id FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [two.id, season.id]);
+  assert.deepStrictEqual(twoSpots.map((x) => x.team_id), [fresh.id], 'still on their other team');
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE player_id = $1', [mo.id])).n, 1);
+  assert.match((await admin.get(`/players/${mo.id}`)).text, /No team/);
+  // …and can be put on another team, replacing the team-less spot
+  await h.post(admin, `/teams/${fresh.id}/roster`, { player_id: String(mo.id) }, `/teams/${fresh.id}/roster/new`);
+  const moNow = await h.db.many(`SELECT tr.team_id FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [mo.id, season.id]);
+  assert.deepStrictEqual(moNow.map((x) => x.team_id), [fresh.id]);
+});
