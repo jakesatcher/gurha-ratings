@@ -1753,3 +1753,59 @@ test('quick controls: position, exception and Edit on the team summary, player p
   assert.match(search, new RegExp(`action="/teams/${team.id}/roster/${p.id}/position"`));
   assert.match(search, new RegExp(`href="/admin/players/${p.id}/edit\\?back=`));
 });
+
+test('adding to a roster: choose an existing player (ratings come along) or add a new one, with a same-name check', async () => {
+  await h.createUser({ email: 'pool-admin@test.com', name: 'Pool Admin', role: 'admin' });
+  await h.createUser({ email: 'pool-rater@test.com', name: 'Pool Rater', role: 'rater' });
+  const admin = await h.login(app, 'pool-admin@test.com');
+  const rater = await h.login(app, 'pool-rater@test.com');
+  await h.post(admin, '/admin/players', { first_name: 'Pete', last_name: 'Poolside', team: 'Pool Old FC', division: 'D3', jersey_number: '9' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Nora', last_name: 'Newteam', team: 'Pool New FC', division: 'D3', jersey_number: '1' }, '/admin/players/new');
+  const pete = await h.db.one(`SELECT id FROM players WHERE last_name = 'Poolside'`);
+  const team = await h.db.one(`SELECT id FROM teams WHERE name = 'Pool New FC'`);
+  await h.post(rater, `/players/${pete.id}/rate`, fullRating({ [S]: 'C2:M' }));
+
+  // Search finds Pete on his other team, with his rating; the new-player form is there too
+  const page = (await admin.get(`/teams/${team.id}/roster/new?q=pete pool`)).text;
+  assert.match(page, /Choose an existing player/);
+  assert.match(page, /Poolside, Pete/);
+  assert.match(page, /This season: Pool Old FC #9/);
+  assert.match(page, new RegExp(`name="player_id" value="${pete.id}"`));
+  assert.match(page, /Add a new player \(not listed\)/);
+  assert.match((await admin.get(`/teams/${team.id}/roster/new?q=zzzz`)).text, /No listed player matches/);
+  assert.match((await admin.get(`/teams/${team.id}/roster/new?q=nora`)).text, /Already on Pool New FC/);
+
+  // Add him as a sub goalie with a new number; he stays on his old team and keeps his rating
+  const add = await h.post(admin, `/teams/${team.id}/roster`, { player_id: String(pete.id), jersey_number: '44', position: 'G', is_sub: 'on' }, `/teams/${team.id}/roster/new?q=pete`);
+  assert.strictEqual(add.status, 302);
+  assert.strictEqual(add.headers.location, `/teams/${team.id}#player-${pete.id}`);
+  const spots = await h.db.many(`SELECT t.name, tr.jersey_number, tr.position, tr.is_sub FROM team_rosters tr JOIN teams t ON t.id = tr.team_id
+    JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 ORDER BY t.name`, [pete.id]);
+  assert.deepStrictEqual(spots.map((s) => [s.name, s.jersey_number, s.position, s.is_sub]), [['Pool New FC', '44', 'G', true], ['Pool Old FC', '9', null, false]]);
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings WHERE player_id = $1', [pete.id])).n, 1);
+  assert.ok(await h.db.one(`SELECT 1 AS x FROM audit_log WHERE action = 'player_added_to_roster' AND entity_id = $1`, [pete.id]));
+  assert.match((await admin.get(`/teams/${team.id}`)).text, /Poolside, Pete/);
+  // Adding him again just says he's already there
+  await h.post(admin, `/teams/${team.id}/roster`, { player_id: String(pete.id) }, `/teams/${team.id}/roster/new`);
+  assert.strictEqual((await h.db.one(`SELECT count(*)::int AS n FROM team_rosters WHERE team_id = $1`, [team.id])).n, 2);
+
+  // A new player with a listed name asks first; confirm_new creates them
+  const other = await h.db.one(`SELECT id FROM teams WHERE name = 'Pool Old FC'`);
+  await h.post(admin, '/admin/players', { first_name: 'Sam', last_name: 'Same', team: 'Pool Old FC', division: 'D3', jersey_number: '5' }, '/admin/players/new');
+  const ask = await h.post(admin, `/teams/${team.id}/roster`, { first_name: 'sam', last_name: 'SAME', jersey_number: '6', position: 'F' }, `/teams/${team.id}/roster/new`);
+  assert.strictEqual(ask.status, 422);
+  assert.match(ask.text, /may already be listed/);
+  assert.match(ask.text, /Same name/);
+  assert.match(ask.text, /name="confirm_new"/);
+  assert.strictEqual((await h.db.one(`SELECT count(*)::int AS n FROM players WHERE lower(last_name) = 'same'`)).n, 1);
+  const made = await h.post(admin, `/teams/${team.id}/roster`, { first_name: 'Sam', last_name: 'Same', jersey_number: '6', position: 'F', confirm_new: 'on' }, `/teams/${team.id}/roster/new`);
+  assert.strictEqual(made.status, 302);
+  const sams = await h.db.many(`SELECT p.id, tr.team_id, tr.position FROM players p JOIN season_players sp ON sp.player_id = p.id JOIN team_rosters tr ON tr.season_player_id = sp.id WHERE p.last_name = 'Same' ORDER BY p.id`);
+  assert.deepStrictEqual(sams.map((s) => [s.team_id, s.position]), [[other.id, null], [team.id, 'F']]);
+  // A name nobody has goes straight in
+  assert.strictEqual((await h.post(admin, `/teams/${team.id}/roster`, { first_name: 'Una', last_name: 'Unique' }, `/teams/${team.id}/roster/new`)).status, 302);
+
+  // Raters (not captains) can't add players
+  assert.strictEqual((await rater.get(`/teams/${team.id}/roster/new`)).status, 403);
+  assert.strictEqual((await h.post(rater, `/teams/${team.id}/roster`, { player_id: String(pete.id) })).status, 403);
+});

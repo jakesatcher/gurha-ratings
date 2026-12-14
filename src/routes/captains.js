@@ -5,6 +5,7 @@
 const express = require('express');
 const db = require('../db');
 const roster = require('../lib/roster');
+const R = require('../lib/ratings');
 const mailer = require('../lib/mailer');
 const emails = require('../lib/emails');
 const { audit } = require('../lib/audit');
@@ -87,33 +88,112 @@ router.post('/teams/:id/captain', requireRater, async (req, res) => {
 
 // ---------- Captains: add players, edit names and numbers ----------
 
+// Players who could join this team: anyone listed (not a rater's placeholder) whose name matches every
+// word typed, with their teams and rating this season. Players already on the team are marked.
+async function poolSearch(team, q) {
+  const words = String(q || '').toLowerCase().replace(/[^\p{L}\p{N}'\- ]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 4);
+  if (!words.length || words.join('').length < 2) return [];
+  const params = [team.season_id, team.id];
+  const conds = words.map((w) => {
+    params.push(`%${w.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
+    return `lower(p.first_name || ' ' || p.last_name) LIKE $${params.length}`;
+  });
+  const rows = await db.many(
+    `SELECT p.id, p.first_name, p.last_name, p.birth_date,
+            sp.id AS season_player_id, sp.level_override, sp.points_override, sp.review_signature,
+            EXISTS (SELECT 1 FROM team_rosters x WHERE x.season_player_id = sp.id AND x.team_id = $2) AS on_team,
+            (SELECT string_agg(t.name || coalesce(' #' || tr.jersey_number, '') || CASE WHEN tr.is_sub THEN ' (sub)' ELSE '' END, ', ' ORDER BY tr.is_sub, t.name)
+               FROM team_rosters tr JOIN teams t ON t.id = tr.team_id WHERE tr.season_player_id = sp.id) AS teams,
+            (SELECT tr.jersey_number FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.jersey_number IS NOT NULL ORDER BY tr.is_sub, tr.id LIMIT 1) AS jersey,
+            (SELECT tr.position FROM team_rosters tr WHERE tr.season_player_id = sp.id AND tr.position IS NOT NULL ORDER BY tr.is_sub, tr.id LIMIT 1) AS position,
+            (SELECT s2.name FROM season_players x JOIN seasons s2 ON s2.id = x.season_id WHERE x.player_id = p.id AND x.season_id <> $1
+              ORDER BY coalesce(s2.start_date, s2.created_at::date) DESC LIMIT 1) AS last_season
+       FROM players p
+       LEFT JOIN season_players sp ON sp.player_id = p.id AND sp.season_id = $1
+      WHERE p.active AND p.added_by IS NULL AND ${conds.join(' AND ')}
+      ORDER BY (sp.id IS NULL), lower(p.last_name), lower(p.first_name)
+      LIMIT 25`,
+    params
+  );
+  const summaries = await R.summariesForPlayers(rows.filter((r) => r.season_player_id), team.season_id);
+  for (const r of rows) r.summary = summaries.get(r.id) || null;
+  return rows;
+}
+
+const POSITION_KEYS = ['F', 'D', 'G'];
+const spotInput = (body) => ({
+  jersey_number: cleanNumber(body.jersey_number),
+  position: POSITION_KEYS.includes(String(body.position || '').toUpperCase()) ? String(body.position).toUpperCase() : null,
+  is_sub: body.is_sub === 'on',
+});
+
+async function renderAdd(req, res, team, { values = {}, errors = [], status = 200, matches = [], search } = {}) {
+  const q = String(search !== undefined ? search : req.query.q !== undefined ? req.query.q : req.body && req.body.q || '').slice(0, 80);
+  res.status(status).render('players/roster-add', {
+    title: `Add a player to ${team.name}`, team, values, errors, q, matches, results: await poolSearch(team, q),
+  });
+}
+
 router.get('/teams/:id/roster/new', requireAuth, async (req, res) => {
   const team = await managedTeam(req, res);
   if (!team) return;
-  res.render('players/roster-player', { title: `Add a player to ${team.name}`, team, player: null, values: {}, errors: [] });
+  await renderAdd(req, res, team);
 });
 
+// Add someone to the roster: an existing player (player_id), or a new unlisted player (name). A new
+// name that matches a listed player asks "did you mean…?" first, unless confirm_new is ticked.
 router.post('/teams/:id/roster', requireAuth, async (req, res) => {
   const team = await managedTeam(req, res);
   if (!team) return;
-  const { v, errors } = rosterInput(req.body);
-  if (!errors.length) {
-    const clash = await db.one(
-      `SELECT p.id FROM players p JOIN season_players sp ON sp.player_id = p.id JOIN team_rosters tr ON tr.season_player_id = sp.id
-        WHERE tr.team_id = $1 AND p.name_key = $2 LIMIT 1`,
-      [team.id, nameKey(v.first_name, v.last_name)]
+  const spot = spotInput(req.body);
+  const numberError = spot.jersey_number && !/^[0-9A-Za-z]{1,5}$/.test(spot.jersey_number) ? 'The number can only contain letters and digits (e.g. 12 or 00).' : null;
+
+  if (req.body.player_id) {
+    const player = await db.one('SELECT id, first_name, last_name FROM players WHERE id = $1 AND active AND added_by IS NULL', [Number(req.body.player_id) || 0]);
+    if (!player) return renderAdd(req, res, team, { errors: ['That player could not be found.'], status: 422 });
+    if (numberError) return renderAdd(req, res, team, { errors: [numberError], status: 422 });
+    const already = await db.one(
+      `SELECT 1 AS x FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2 AND tr.team_id = $3`,
+      [player.id, team.season_id, team.id]
     );
-    if (clash) errors.push(`${v.first_name} ${v.last_name} is already on ${team.name}. Edit them instead.`);
+    if (already) {
+      req.flash('info', `${player.first_name} ${player.last_name} is already on ${team.name}.`);
+      return res.redirect(`/teams/${team.id}#player-${player.id}`);
+    }
+    await db.tx(async (c) => {
+      const spId = await roster.ensureSeasonPlayer(c, team.season_id, player.id, 'captain');
+      await roster.upsertMembership(c, spId, { team_id: team.id, ...spot, source: 'captain' });
+      await audit(req.user.id, 'player_added_to_roster', 'player', player.id, { team: team.name, team_id: team.id, existing: true, number: spot.jersey_number || null, position: spot.position, sub: spot.is_sub }, c);
+    });
+    req.flash('success', `${player.first_name} ${player.last_name} added to ${team.name}${spot.is_sub ? ' as a sub' : ''}. Their ratings come with them.`);
+    return res.redirect(`/teams/${team.id}#player-${player.id}`);
   }
-  if (errors.length) return res.status(422).render('players/roster-player', { title: `Add a player to ${team.name}`, team, player: null, values: v, errors });
+
+  const { v, errors } = rosterInput(req.body);
+  const values = { ...v, ...spot };
+  if (errors.length) return renderAdd(req, res, team, { values, errors, status: 422 });
+  const key = nameKey(v.first_name, v.last_name);
+  const clash = await db.one(
+    `SELECT p.id FROM players p JOIN season_players sp ON sp.player_id = p.id JOIN team_rosters tr ON tr.season_player_id = sp.id
+      WHERE tr.team_id = $1 AND p.name_key = $2 LIMIT 1`,
+    [team.id, key]
+  );
+  if (clash) return renderAdd(req, res, team, { values, errors: [`${v.first_name} ${v.last_name} is already on ${team.name}. Edit them instead.`], status: 422 });
+  if (req.body.confirm_new !== 'on') {
+    const matches = await db.many(`SELECT id FROM players WHERE name_key = $1 AND active AND added_by IS NULL LIMIT 10`, [key]);
+    if (matches.length) {
+      return renderAdd(req, res, team, { values, status: 422, matches: matches.map((m) => m.id), search: `${v.first_name} ${v.last_name}`,
+        errors: [`${v.first_name} ${v.last_name} may already be listed. Choose them below, or tick "This is a different person" to add a new player.`] });
+    }
+  }
   const p = await db.tx(async (c) => {
-    const { rows } = await c.query(`INSERT INTO players (first_name, last_name, name_key, source) VALUES ($1, $2, $3, 'manual') RETURNING id`, [v.first_name, v.last_name, nameKey(v.first_name, v.last_name)]);
+    const { rows } = await c.query(`INSERT INTO players (first_name, last_name, name_key, source) VALUES ($1, $2, $3, 'manual') RETURNING id`, [v.first_name, v.last_name, key]);
     const spId = await roster.ensureSeasonPlayer(c, team.season_id, rows[0].id, 'captain');
-    await roster.upsertMembership(c, spId, { team_id: team.id, jersey_number: v.jersey_number || null, source: 'captain' });
-    await audit(req.user.id, 'player_added_by_captain', 'player', rows[0].id, { team: team.name, team_id: team.id, name: `${v.first_name} ${v.last_name}`, number: v.jersey_number || null }, c);
+    await roster.upsertMembership(c, spId, { team_id: team.id, ...spot, source: 'captain' });
+    await audit(req.user.id, 'player_added_by_captain', 'player', rows[0].id, { team: team.name, team_id: team.id, name: `${v.first_name} ${v.last_name}`, number: spot.jersey_number || null, position: spot.position, sub: spot.is_sub }, c);
     return rows[0];
   });
-  req.flash('success', `${v.first_name} ${v.last_name} added to ${team.name}.`);
+  req.flash('success', `${v.first_name} ${v.last_name} added to ${team.name} as a new player.`);
   res.redirect(`/teams/${team.id}#player-${p.id}`);
 });
 

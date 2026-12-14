@@ -1,0 +1,77 @@
+<%- include('../partials/head') %>
+<% const posOptions = [['', 'Position'], ['F', 'F – Forward'], ['D', 'D – Defense'], ['G', 'G – Goalie']];
+   const matchSet = new Set(matches); %>
+<p class="crumbs"><a href="/teams/<%= team.id %>">← <%= team.name %></a></p>
+<section class="card narrow-wide">
+  <h1>Add a player to <%= team.name %></h1>
+  <p class="muted small">Choose someone already listed so their ratings come with them. Add a new player only if they aren't listed.</p>
+  <%- include('../partials/errors') %>
+
+  <h2 id="existing">1. Choose an existing player</h2>
+  <form method="get" action="/teams/<%= team.id %>/roster/new#existing" class="quick-search" role="search">
+    <input type="search" name="q" value="<%= q %>" placeholder="Search by name" aria-label="Search listed players" autocomplete="off" autofocus>
+    <button class="btn btn-primary" type="submit">Search</button>
+  </form>
+  <% if (!q) { %>
+    <p class="muted small">Type a first or last name (or both) to search every listed player.</p>
+  <% } else if (!results.length) { %>
+    <p class="muted">No listed player matches “<%= q %>”. Add them as a new player below.</p>
+  <% } else { %>
+    <ul class="list pool-list">
+      <% results.forEach(function (r) { const s = r.summary; %>
+        <li class="pool-row<%= matchSet.has(r.id) ? ' pool-match' : '' %>">
+          <div class="pool-who">
+            <a class="player-name" href="/players/<%= r.id %>"><%= r.last_name %>, <%= r.first_name %></a>
+            <% if (matchSet.has(r.id)) { %><span class="tag tag-warn">Same name</span><% } %>
+            <span class="player-meta"><%= r.teams ? 'This season: ' + r.teams : r.season_player_id ? 'This season: not on a team' : r.last_season ? 'Last listed: ' + r.last_season : 'Not on a team this season' %></span>
+            <span class="player-meta"><% if (s && s.rated) { %><%- include('../partials/level', { level: s.level }) %> <%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : '' %><% } else { %>No ratings this season<% } %></span>
+          </div>
+          <% if (r.on_team) { %>
+            <span class="tag tag-approved">Already on <%= team.name %></span>
+          <% } else { %>
+            <form method="post" action="/teams/<%= team.id %>/roster" class="inline-form pool-add">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="player_id" value="<%= r.id %>">
+              <input type="hidden" name="q" value="<%= q %>">
+              <input name="jersey_number" maxlength="5" inputmode="numeric" placeholder="#" value="<%= r.jersey || '' %>" aria-label="Number for <%= r.first_name %> <%= r.last_name %>" class="pool-num">
+              <select name="position" aria-label="Position for <%= r.first_name %> <%= r.last_name %>" class="pool-pos">
+                <% posOptions.forEach(function (o) { %><option value="<%= o[0] %>"<%= (r.position || '') === o[0] ? ' selected' : '' %>><%= o[1] %></option><% }) %>
+              </select>
+              <label class="check"><input type="checkbox" name="is_sub"> Sub</label>
+              <button class="btn btn-primary btn-small" type="submit">Add</button>
+            </form>
+          <% } %>
+        </li>
+      <% }) %>
+    </ul>
+    <% if (results.length >= 25) { %><p class="muted small">Showing the first 25 matches. Type more of the name to narrow it down.</p><% } %>
+  <% } %>
+</section>
+
+<section class="card narrow-wide" id="new">
+  <h2>2. Add a new player (not listed)</h2>
+  <p class="muted small">They'll be added to the <%= team.name %> roster with no ratings. Ratings can only be changed by the rating committee.</p>
+  <form method="post" action="/teams/<%= team.id %>/roster" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="q" value="<%= q %>">
+    <div class="grid-2">
+      <label>First name <input name="first_name" maxlength="100" required value="<%= values.first_name || '' %>" autocomplete="off"></label>
+      <label>Last name <input name="last_name" maxlength="100" required value="<%= values.last_name || '' %>" autocomplete="off"></label>
+      <label>Number <input name="jersey_number" maxlength="5" inputmode="numeric" value="<%= values.jersey_number || '' %>" autocomplete="off"></label>
+      <label>Position
+        <select name="position">
+          <% posOptions.forEach(function (o) { %><option value="<%= o[0] %>"<%= (values.position || '') === o[0] ? ' selected' : '' %>><%= o[0] ? o[1] : 'Not set' %></option><% }) %>
+        </select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" name="is_sub"<%= values.is_sub ? ' checked' : '' %>> Sub (doesn't count toward the team's points)</label>
+    <% if (matches.length) { %>
+      <label class="check confirm-new"><input type="checkbox" name="confirm_new"> This is a different person. Add them as a new player.</label>
+    <% } %>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">Add new player</button>
+      <a class="btn" href="/teams/<%= team.id %>">Cancel</a>
+    </div>
+  </form>
+</section>
+<%- include('../partials/foot') %>
