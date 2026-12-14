@@ -1979,7 +1979,9 @@ test('teams: admins add teams, move them between leagues, and delete them while 
   assert.match((await admin.get(`/teams/${movers.id}`)).text, /Mover, Mo/);
 
   // Delete it: players stay on the season roster with their ratings
-  const del = await h.post(admin, `/admin/teams/${movers.id}/delete`, { back: `/teams/${movers.id}` }, `/teams/${movers.id}`);
+  const settings = (await admin.get(`/teams/${movers.id}`)).text;
+  assert.match(settings, new RegExp(`action="/admin/teams/${movers.id}/delete"[\\s\\S]*?name="back" value="/leagues/C1B2"`));
+  const del = await h.post(admin, `/admin/teams/${movers.id}/delete`, { back: '/leagues/C1B2' }, `/teams/${movers.id}`);
   assert.strictEqual(del.headers.location, '/leagues/C1B2');
   assert.match((await admin.get('/players')).text, /Team &#34;Movers&#34; deleted. Its 2 players stay on the/);
   assert.strictEqual(await h.db.one('SELECT id FROM teams WHERE id = $1', [movers.id]), null);
@@ -2033,4 +2035,50 @@ test('compare rosters: who did not carry over and why, who is new, who changed t
   assert.match((await admin.get(add.headers.location)).text, /1 player added to Cmp Next/);
   const back = await h.db.one(`SELECT t.name, tr.jersey_number FROM team_rosters tr JOIN teams t ON t.id = tr.team_id JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.season_id = $1 AND sp.player_id = $2`, [next.id, left.id]);
   assert.deepStrictEqual([back.name, back.jersey_number], ['Cmp B', '9']);
+});
+
+test('league names: a season on the old names converts to today\'s, caps and rules move with them and still read right', async () => {
+  const { levelForDivision, currentDivisionName } = require('../src/lib/levels');
+  assert.deepStrictEqual(['D3', 'D2', 'D1C2', 'D1/C2', 'C1B2', 'Rec'].map(currentDivisionName), ['D2', 'D1', 'C2', 'C2', 'C1B2', 'Rec']);
+  assert.deepStrictEqual(['D3', 'D2', 'D1'].map((d) => levelForDivision(d, 'former')), ['D2', 'D1', 'D1']);
+  assert.deepStrictEqual(['D3', 'D2', 'D1', 'C2'].map((d) => levelForDivision(d, 'current')), ['D2', 'D2', 'D1', 'C2']);
+
+  await h.createUser({ email: 'ln-admin@test.com', name: 'Ln Admin', role: 'admin' });
+  const admin = await h.login(app, 'ln-admin@test.com');
+  await h.post(admin, '/admin/seasons', { name: 'Old Names Season', make_current: 'on', ratings_open: 'on' }, '/admin/seasons');
+  const season = await h.db.one(`SELECT * FROM seasons WHERE name = 'Old Names Season'`);
+  assert.strictEqual(season.division_names, 'current', 'new seasons use today\'s names');
+  await h.db.query(`UPDATE seasons SET division_names = 'former' WHERE id = $1`, [season.id]); // as if imported before this change
+  for (const [t, d] of [['Low Team', 'D3'], ['Mid Team', 'D2'], ['Up Team', 'D1C2'], ['Top Team', 'C1B2']]) {
+    await h.post(admin, '/admin/players', { first_name: 'P', last_name: t, team: t, division: d }, '/admin/players/new');
+  }
+  await h.post(admin, '/admin/league-rules', { division: 'D3', roster_size: '17', cap_per_player: '2.75', max_rating: '5' }, '/reports/leagues/D3');
+  await h.post(admin, '/admin/league-rules', { division: 'D2', max_rating: '7' }, '/reports/leagues/D2');
+  assert.match((await admin.get('/reports/leagues/D2')).text, /cap 85\.00/, 'old D2 is today\'s D1');
+  assert.match((await admin.get('/reports/teams')).text, /use the <strong>old naming<\/strong>/);
+  const page = (await admin.get(`/admin/seasons/${season.id}`)).text;
+  assert.match(page, /<strong>D3<\/strong> → <strong>D2<\/strong> \(1 team\)/);
+  assert.match(page, /<strong>D1C2<\/strong> → <strong>C2<\/strong>/);
+
+  const conv = await h.post(admin, `/admin/seasons/${season.id}/division-names`, {}, `/admin/seasons/${season.id}`);
+  assert.match((await admin.get(conv.headers.location)).text, /League names updated in Old Names Season: D1C2 → C2 \(1 team\), D2 → D1 \(1 team\), D3 → D2 \(1 team\)/);
+  const teams = await h.db.many(`SELECT name, division FROM teams WHERE season_id = $1 ORDER BY name`, [season.id]);
+  assert.deepStrictEqual(teams.map((t) => [t.name, t.division]), [['Low Team', 'D2'], ['Mid Team', 'D1'], ['Top Team', 'C1B2'], ['Up Team', 'C2']]);
+  assert.strictEqual((await h.db.one('SELECT division_names FROM seasons WHERE id = $1', [season.id])).division_names, 'current');
+  const caps = await h.db.many('SELECT division, per_player FROM league_caps WHERE season_id = $1', [season.id]);
+  assert.deepStrictEqual(caps.map((c) => [c.division, Number(c.per_player)]), [['D2', 2.75]]);
+  const rules = await h.db.many('SELECT division, max_rating FROM league_rules WHERE season_id = $1 ORDER BY division', [season.id]);
+  assert.deepStrictEqual(rules.map((r) => [r.division, Number(r.max_rating)]), [['D1', 7], ['D2', 5]]);
+  assert.match((await admin.get('/reports/leagues/D1')).text, /cap 85\.00/, 'D1 is still D1');
+  assert.match((await admin.get('/reports/leagues/D2')).text, /cap 46\.75/, 'the D3 cap moved to D2');
+  assert.doesNotMatch((await admin.get('/reports/teams')).text, /old naming/);
+
+  // Team settings are on the team summary page too
+  const low = await h.db.one(`SELECT id FROM teams WHERE name = 'Low Team' AND season_id = $1`, [season.id]);
+  const summary = (await admin.get(`/reports/teams?team=${low.id}`)).text;
+  assert.match(summary, /Team settings/);
+  assert.match(summary, new RegExp(`name="back" value="/reports/teams\\?team=${low.id}"`));
+  const move = await h.post(admin, `/admin/teams/${low.id}`, { name: 'Low Team', division: 'D1', back: `/reports/teams?team=${low.id}` });
+  assert.strictEqual(move.headers.location, `/reports/teams?team=${low.id}`);
+  assert.strictEqual((await h.db.one('SELECT division FROM teams WHERE id = $1', [low.id])).division, 'D1');
 });

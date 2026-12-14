@@ -4,6 +4,7 @@
   <h1><%= team.name %> summary</h1>
   <div class="actions">
     <a class="btn btn-small" href="/teams/<%= team.id %>">Players</a>
+    <% if (currentUser.role === 'admin' && !season.archived_at) { %><a class="btn btn-small" href="#team-settings">Move / rename / delete</a><% } %>
     <a class="btn btn-small" href="/reports/export.csv?team=<%= team.id %>">Export CSV</a>
     <button class="btn btn-small" type="button" data-print>Print</button>
   </div>
@@ -55,4 +56,5 @@
   </div>
 </section>
 <% } %>
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><div class="no-print"><%- include('../partials/team-settings', { team: team, leagueNames: leagueNames, playerCount: players.length, back: `/reports/teams?team=${team.id}`, deleteBack: team.division ? `/reports/leagues/${encodeURIComponent(team.division)}` : '/reports/teams' }) %></div><% } %>
 <%- include('../partials/foot') %>

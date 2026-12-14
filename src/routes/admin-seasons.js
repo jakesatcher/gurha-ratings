@@ -7,6 +7,7 @@ const db = require('../db');
 const sportsengine = require('../lib/sportsengine');
 const roster = require('../lib/roster');
 const R = require('../lib/ratings');
+const levels = require('../lib/levels');
 const { upsertPlayers } = require('../lib/players');
 const { audit } = require('../lib/audit');
 
@@ -66,12 +67,18 @@ async function finalRatings(seasonId) {
 // touched. Safe to run more than once: anything already in the target season is left as it is.
 async function portSeason(client, fromId, toId, { carryRatings = true, copyRules = true, moveCaptains = true, finals = null } = {}) {
   const out = { teams: 0, players: 0, carried: 0, rules: 0, exceptions: 0, captains: 0 };
-  out.teams = (await client.query(
-    `INSERT INTO teams (season_id, name, division, external_id)
-     SELECT $2, t.name, t.division, NULL FROM teams t WHERE t.season_id = $1
-     ON CONFLICT DO NOTHING`,
-    [fromId, toId]
-  )).rowCount;
+  // League names: from a season on the old names into one on today's, convert them (D3 → D2, ...).
+  const { rows: namings } = await client.query('SELECT id, division_names FROM seasons WHERE id = ANY($1::int[])', [[fromId, toId]]);
+  const naming = (sid) => (namings.find((n) => n.id === sid) || {}).division_names;
+  const convert = naming(fromId) === 'former' && naming(toId) === 'current';
+  const div = (d) => (convert && d ? levels.currentDivisionName(d) : d);
+  const { rows: srcTeams } = await client.query('SELECT name, division FROM teams WHERE season_id = $1', [fromId]);
+  for (const t of srcTeams) {
+    out.teams += (await client.query(
+      'INSERT INTO teams (season_id, name, division) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [toId, t.name, div(t.division)]
+    )).rowCount;
+  }
   out.players = (await client.query(
     `INSERT INTO season_players (season_id, player_id, source)
      SELECT $2, sp.player_id, 'copy' FROM season_players sp JOIN players p ON p.id = sp.player_id
@@ -102,18 +109,20 @@ async function portSeason(client, fromId, toId, { carryRatings = true, copyRules
     )).rowCount;
   }
   if (copyRules) {
-    out.rules += (await client.query(
-      `INSERT INTO league_caps (season_id, division, max_points, roster_size, per_player, updated_by)
-       SELECT $2, division, max_points, roster_size, per_player, updated_by FROM league_caps WHERE season_id = $1
-       ON CONFLICT DO NOTHING`,
-      [fromId, toId]
-    )).rowCount;
-    out.rules += (await client.query(
-      `INSERT INTO league_rules (season_id, division, max_rating, top_rating, max_top, updated_by)
-       SELECT $2, division, max_rating, top_rating, max_top, updated_by FROM league_rules WHERE season_id = $1
-       ON CONFLICT DO NOTHING`,
-      [fromId, toId]
-    )).rowCount;
+    for (const c of (await client.query('SELECT * FROM league_caps WHERE season_id = $1', [fromId])).rows) {
+      out.rules += (await client.query(
+        `INSERT INTO league_caps (season_id, division, max_points, roster_size, per_player, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT DO NOTHING`,
+        [toId, div(c.division) || '', c.max_points, c.roster_size, c.per_player, c.updated_by]
+      )).rowCount;
+    }
+    for (const r of (await client.query('SELECT * FROM league_rules WHERE season_id = $1', [fromId])).rows) {
+      out.rules += (await client.query(
+        `INSERT INTO league_rules (season_id, division, max_rating, top_rating, max_top, updated_by) VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT DO NOTHING`,
+        [toId, div(r.division) || '', r.max_rating, r.top_rating, r.max_top, r.updated_by]
+      )).rowCount;
+    }
     out.exceptions = (await client.query(
       `INSERT INTO team_exceptions (team_id, player_id, reason, created_by, created_at)
        SELECT nt.id, e.player_id, e.reason, e.created_by, e.created_at
@@ -304,6 +313,55 @@ router.post('/seasons/compare/add', async (req, res) => {
   res.redirect(back);
 });
 
+// ---------- League names: old → today's ----------
+
+// The renames converting a season's old league names would make: [{ from, to, teams }].
+async function divisionRenames(seasonId) {
+  const rows = await db.many('SELECT division, count(*)::int AS teams FROM teams WHERE season_id = $1 AND division IS NOT NULL GROUP BY division ORDER BY division', [seasonId]);
+  return rows.map((r) => ({ from: r.division, to: levels.currentDivisionName(r.division), teams: r.teams })).filter((r) => r.to !== r.from);
+}
+
+const MARK = '~renaming~';
+
+// Rename every old league name in a season to today's (teams, caps and rules), and read the season's
+// names as today's from now on.
+router.post('/seasons/:id/division-names', async (req, res) => {
+  const season = await db.one('SELECT * FROM seasons WHERE id = $1', [id(req)]);
+  if (!season) return res.redirect('/admin/seasons');
+  if (season.archived_at) {
+    req.flash('error', `${season.name} is archived. Unarchive it first.`);
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  if (season.division_names === 'current') {
+    req.flash('info', `${season.name} already uses today's league names.`);
+    return res.redirect(`/admin/seasons/${season.id}`);
+  }
+  const renames = await divisionRenames(season.id);
+  await db.tx(async (c) => {
+    const map = new Map(renames.map((r) => [r.from, r.to]));
+    // Two steps, so D3 → D2 and D2 → D1 don't run into each other.
+    for (const [from, to] of map) {
+      await c.query('UPDATE teams SET division = $3, updated_at = now() WHERE season_id = $1 AND division = $2', [season.id, from, `${MARK}${to}`]);
+    }
+    await c.query('UPDATE teams SET division = substr(division, $2 + 1) WHERE season_id = $1 AND left(division, $2) = $3', [season.id, MARK.length, MARK]);
+    // Caps and rules are keyed by league name: move them in two steps so D3 → D2 and D2 → D1 don't collide.
+    for (const table of ['league_caps', 'league_rules']) {
+      for (const [from, to] of map) {
+        await c.query(`UPDATE ${table} SET division = $3 WHERE season_id = $1 AND division = $2`, [season.id, from, `${MARK}${to}`]);
+      }
+      // A renamed league wins over a row already under the new name.
+      await c.query(`DELETE FROM ${table} t WHERE season_id = $1 AND left(division, $2) <> $3 AND EXISTS (SELECT 1 FROM ${table} x WHERE x.season_id = t.season_id AND x.division = $3 || t.division)`, [season.id, MARK.length, MARK]);
+      await c.query(`UPDATE ${table} SET division = substr(division, $2 + 1) WHERE season_id = $1 AND left(division, $2) = $3`, [season.id, MARK.length, MARK]);
+    }
+    await c.query(`UPDATE seasons SET division_names = 'current', updated_at = now() WHERE id = $1`, [season.id]);
+    await audit(req.user.id, 'league_names_converted', 'season', season.id, { renames }, c);
+  });
+  req.flash('success', renames.length
+    ? `League names updated in ${season.name}: ${renames.map((r) => `${r.from} → ${r.to} (${r.teams} team${r.teams === 1 ? '' : 's'})`).join(', ')}. Caps and rules moved with them.`
+    : `${season.name} now reads its league names as today's names.`);
+  res.redirect(`/admin/seasons/${season.id}`);
+});
+
 // ---------- Archive ----------
 
 async function archive(client, seasonId, userId) {
@@ -346,7 +404,8 @@ router.get('/seasons/:id', async (req, res) => {
   const ratingCount = (await db.one('SELECT count(*)::int AS n FROM ratings WHERE season_id = $1', [season.id])).n;
   const otherSeasons = await db.many('SELECT id, name, archived_at FROM seasons WHERE id <> $1 ORDER BY coalesce(start_date, created_at::date) DESC, id DESC', [season.id]);
   const archivedByName = season.archived_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [season.archived_by])) || {}).name : null;
-  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount, otherSeasons, archivedByName });
+  const renames = season.division_names === 'former' ? await divisionRenames(season.id) : [];
+  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount, otherSeasons, archivedByName, renames });
 });
 
 router.post('/seasons/:id', async (req, res) => {
@@ -468,7 +527,8 @@ router.post('/teams/:id/delete', async (req, res) => {
   });
   req.flash('success', `Team "${team.name}" deleted. Its ${kept} player${kept === 1 ? '' : 's'} stay on the ${(await db.one('SELECT name FROM seasons WHERE id = $1', [team.season_id])).name} roster with their ratings.`);
   const back = teamBack(req, `/admin/seasons/${team.season_id}`);
-  res.redirect(back.startsWith(`/teams/${team.id}`) ? (team.division ? `/leagues/${encodeURIComponent(team.division)}` : '/players') : back);
+  // Never send them back to the deleted team's own page.
+  res.redirect(back.startsWith(`/teams/${team.id}`) || back.includes(`team=${team.id}`) ? `/admin/seasons/${team.season_id}` : back);
 });
 
 // ---------- SportsEngine browser ----------
@@ -590,7 +650,7 @@ router.post('/sportsengine/import', async (req, res) => {
     const selectedTeams = teams.filter((t) => teamIds.includes(t.id));
     const result = await db.tx(async (c) => {
       // Create every selected team, even ones with no players yet.
-      for (const t of selectedTeams) await roster.findOrCreateTeam(c, season.id, { name: t.name, division: t.division, external_id: `se:${t.id}` });
+      for (const t of selectedTeams) await roster.findOrCreateTeam(c, season.id, { name: t.name, division: t.division, external_id: `se:${t.id}`, oldNames: true });
       return upsertPlayers(players, 'sportsengine', season.id, c);
     });
     await audit(req.user.id, 'sportsengine_import', 'season', season.id, {

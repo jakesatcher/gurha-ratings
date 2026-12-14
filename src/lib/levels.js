@@ -88,18 +88,26 @@ function normalizeLevel(input) {
   return part || null;
 }
 
-// A league/division name → its level, or null. League names (from SportsEngine) still use the old
-// level names: D3 is today's D2, D2 is today's D1 and D1C2 is today's C2, so old names are matched
-// first ("D2" → D1). Names that only exist today (D1, C2) and unchanged ones (C1B2, B1A2, A) match as is.
-function levelForDivision(division) {
-  const s = String(division || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// A league/division name → its level, or null. A season's league names use either the old level
+// names ('former': D3 is today's D2, D2 is today's D1, D1C2 is today's C2, as SportsEngine still sends
+// them) or today's ('current'). The season's naming is matched first, so "D2" is D1 in a 'former'
+// season and D2 in a 'current' one; names that only exist in the other naming still match.
+const flatName = (l) => String(l || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function levelForDivision(division, naming = 'former') {
+  const s = flatName(division);
   if (!s) return null;
   if (s === 'BEG' || s === 'BEGINNER') return 'BEG';
-  const flat = (l) => l.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const former = BANDS.find((b) => b.formerly && flat(b.formerly) === s);
-  if (former) return former.level;
-  const current = BANDS.find((b) => flat(b.level) === s);
-  return current ? current.level : null;
+  const former = BANDS.find((b) => b.formerly && flatName(b.formerly) === s);
+  const current = BANDS.find((b) => flatName(b.level) === s);
+  const hit = naming === 'current' ? current || former : former || current;
+  return hit ? hit.level : null;
+}
+
+// An old league name → today's name ("D3" → "D2", "D2" → "D1", "D1C2" → "C2"), keeping the compact
+// style used for league names (C1/B2 → "C1B2"). Names that aren't old level names come back as is.
+function currentDivisionName(division) {
+  const band = BANDS.find((b) => b.formerly && flatName(b.formerly) === flatName(division));
+  return band ? band.level.replace('/', '') : division;
 }
 
 function levelLabel(level) {
@@ -117,5 +125,5 @@ function levelTier(level) {
 
 module.exports = {
   MAX_POINTS, STEP_NAMES, STEP_SHORT, BANDS, LEVELS, GRADES, BOUNDS,
-  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelForDivision, levelLabel, levelTier,
+  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelForDivision, currentDivisionName, levelLabel, levelTier,
 };

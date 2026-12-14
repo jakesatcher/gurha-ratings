@@ -701,7 +701,7 @@ router.post('/import/sportsengine/confirm', async (req, res) => {
     const total = { created: 0, updated: 0, skipped: 0, errors: [], matches: [], ambiguous: [] };
     const seen = new Set(); // people already handled in this import (someone on two sheets counts once)
     for (const t of teams) {
-      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id });
+      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id, oldNames: true });
       const rows = t.players.map((p) => ({ ...p, team: t.team, division: t.division, team_external_id: t.team_external_id }));
       const r = await upsertPlayers(rows, 'sportsengine', season.id, c, { seen });
       total.created += r.created;

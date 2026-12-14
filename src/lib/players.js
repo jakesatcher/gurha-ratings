@@ -155,7 +155,7 @@ async function upsertPlayers(rawRows, source, seasonId, client = db, { seen } = 
     }
     seenThisImport.add(player.id);
     for (const id of [p.external_id, ...p.extra_ids]) await linkExternalId(client, player.id, id, source);
-    const team = await findOrCreateTeam(client, seasonId, { name: p.team, division: p.division, external_id: p.team_external_id });
+    const team = await findOrCreateTeam(client, seasonId, { name: p.team, division: p.division, external_id: p.team_external_id, oldNames: source === 'sportsengine' });
     const spId = await ensureSeasonPlayer(client, seasonId, player.id, source);
     await upsertMembership(client, spId, {
       team_id: team && team.id,

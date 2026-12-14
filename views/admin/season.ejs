@@ -33,6 +33,26 @@
   </section>
 </div>
 
+<section class="card" id="league-names">
+  <h2>League names</h2>
+  <% if (s.division_names === 'current') { %>
+    <p class="small muted">This season uses today's league names (D2, D1, C2, C1B2, B1A2, A). SportsEngine imports, which still send the old names, are converted as they come in.</p>
+  <% } else { %>
+    <p>This season's league names use the <strong>old naming</strong>: D3 is today's D2, D2 is today's D1 and D1C2 is today's C2. Caps and levels already read them that way.</p>
+    <% if (renames.length) { %>
+      <ul class="small">
+        <% renames.forEach(function (r) { %><li><strong><%= r.from %></strong> → <strong><%= r.to %></strong> (<%= r.teams %> team<%= r.teams === 1 ? '' : 's' %>)</li><% }) %>
+      </ul>
+    <% } %>
+    <% if (!s.archived_at) { %>
+    <form method="post" action="/admin/seasons/<%= s.id %>/division-names" data-confirm="Rename this season's leagues to today's names? Teams, caps and league rules move to the new names; ratings and rosters don't change.">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button class="btn btn-primary" type="submit">Update to today's league names</button>
+    </form>
+    <% } %>
+  <% } %>
+</section>
+
 <section class="card">
   <h2>Teams (<%= teams.length %>)</h2>
   <% if (!teams.length) { %><p class="muted">No teams yet. Add one below, or they're created when you add or import players.</p><% } %>

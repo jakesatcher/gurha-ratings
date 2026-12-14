@@ -55,6 +55,7 @@
   Score is the sum of every skater's final rating, subs included (goalies don't count; unrated players count 0). Avg / player is over rated skaters (not goalies), next to the cap's share per player (cap ÷ <%= ci ? ci.rosterSize : rosterSize %>).
 </p>
 
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><div class="no-print"><%- include('../partials/add-team', { leagueNames: leagueNames, division: league.division || '' }) %></div><% } %>
 <div class="team-grid">
   <% league.teams.forEach(function (t) { %>
     <a class="team-card" href="/reports/teams?team=<%= t.id %>">

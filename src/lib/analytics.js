@@ -41,7 +41,7 @@ function stats(people) {
 const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '') || 'league';
 
 async function compute(seasonId) {
-  const season = await db.one('SELECT id, name FROM seasons WHERE id = $1', [seasonId]);
+  const season = await db.one('SELECT id, name, division_names FROM seasons WHERE id = $1', [seasonId]);
   if (!season) throw new Error('Season not found.');
   // Active players on the season's roster; rater-added placeholders ("Unlisted #12") are left out.
   const rows = (await roster.searchRoster(season.id)).filter((p) => !p.added_by);
@@ -52,7 +52,7 @@ async function compute(seasonId) {
   const divisions = [...new Set(teams.map((t) => t.division || ''))];
   const metas = divisions
     .map((d) => {
-      const level = levels.levelForDivision(d);
+      const level = levels.levelForDivision(d, season.division_names);
       return { division: d, level, name: level || d || 'No league' };
     })
     .sort((a, b) => (levels.levelIndex(a.level) ?? 99) - (levels.levelIndex(b.level) ?? 99) || a.name.localeCompare(b.name));

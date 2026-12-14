@@ -10,6 +10,11 @@
   </div>
 </div>
 
+<% if (currentUser.role === 'admin' && season.division_names === 'former' && !season.archived_at) { %>
+  <div class="alert alert-warn no-print">This season's league names use the <strong>old naming</strong> (D3 = today's D2, D2 = today's D1, D1C2 = today's C2). <a href="/admin/seasons/<%= season.id %>#league-names">Update them to today's names</a>.</div>
+<% } %>
+<% if (currentUser.role === 'admin' && !season.archived_at) { %><div class="no-print"><%- include('../partials/add-team', { leagueNames: leagues.map(function (l) { return l.division; }).filter(Boolean), open: !leagues.length, back: '/reports/teams' }) %></div><% } %>
+
 <% if (!leagues.length) { %>
   <div class="card center"><p>No teams in <strong><%= season.name %></strong> yet.</p></div>
 <% } %>

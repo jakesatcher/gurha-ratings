@@ -39,6 +39,10 @@ function canSeeRaterNames(user) {
   return user.role === 'admin' || config.showRaterNamesToRaters;
 }
 
+async function seasonLeagueNames(seasonId) {
+  return (await db.many('SELECT DISTINCT division FROM teams WHERE season_id = $1 AND division IS NOT NULL ORDER BY division', [seasonId])).map((r) => r.division);
+}
+
 function noSeason(req, res) {
   return res.status(404).render('error', {
     title: 'No seasons yet',
@@ -145,7 +149,7 @@ router.get('/teams/:id', requireAuth, async (req, res) => {
     mine,
     rated,
     ratedByMe: players.filter((p) => mine.has(p.id)).length,
-    leagueNames: (await db.many('SELECT DISTINCT division FROM teams WHERE season_id = $1 AND division IS NOT NULL ORDER BY division', [team.season_id])).map((r) => r.division),
+    leagueNames: await seasonLeagueNames(team.season_id),
   });
 });
 
@@ -491,6 +495,7 @@ router.get('/reports/teams', requireAuth, async (req, res) => {
       showControls: req.user.canRate || require('./captains').canManage(req.user, team),
       ...(await teamCheck(team, players, summaries)),
       leagueHref: `/reports/leagues/${leagueKey(team.division)}`,
+      leagueNames: await seasonLeagueNames(team.season_id),
     });
   }
   const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
@@ -502,7 +507,7 @@ router.get('/reports/leagues/:key', requireAuth, async (req, res) => {
   const data = await withScores(await browseData(req.season, req.user.id), req.season.id);
   const league = data.leagues.find((l) => l.key === leagueKey(req.params.key === NO_LEAGUE ? null : req.params.key));
   if (!league) return res.status(404).render('error', { title: 'Not found', message: `That league isn't in ${req.season.name}.` });
-  res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE, scripts: ['js/league-rules.js'] });
+  res.render('players/report-league', { title: `${league.name} teams`, league, rosterSize: TS.ROSTER_SIZE, scripts: ['js/league-rules.js'], leagueNames: data.leagues.map((l) => l.division).filter(Boolean) });
 });
 
 // ---------- Export: League, Team, Player, Number, Rating (CSV or printable page) ----------

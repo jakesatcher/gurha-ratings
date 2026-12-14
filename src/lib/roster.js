@@ -5,6 +5,7 @@
 // (team_id, team, division, jersey_number, is_sub), position, and `memberships`: every team
 // spot that season (a player can be on several teams, e.g. as a sub).
 const db = require('../db');
+const { currentDivisionName } = require('./levels');
 
 const ROSTER_SELECT = `
   SELECT p.*, sp.id AS season_player_id, sp.season_id, sp.level_override, sp.level_override_note,
@@ -110,9 +111,14 @@ async function teamRoster(teamId) {
   );
 }
 
-// Finds or creates a team in a season, matching by external id then name.
-async function findOrCreateTeam(client, seasonId, { name, division, external_id }) {
+// Finds or creates a team in a season, matching by external id then name. oldNames: the division
+// comes from SportsEngine (old level names); a season that uses today's names gets it converted.
+async function findOrCreateTeam(client, seasonId, { name, division, external_id, oldNames = false }) {
   if (!name) return null;
+  if (oldNames && division) {
+    const { rows } = await client.query('SELECT division_names FROM seasons WHERE id = $1', [seasonId]);
+    if (rows[0] && rows[0].division_names === 'current') division = currentDivisionName(division);
+  }
   let team = null;
   if (external_id) {
     team = (await client.query('SELECT * FROM teams WHERE season_id = $1 AND external_id = $2', [seasonId, external_id])).rows[0];
