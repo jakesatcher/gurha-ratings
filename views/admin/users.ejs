@@ -4,52 +4,161 @@
 <% const btn = function (u, action, label, cls, confirm) { %>
   <form method="post" action="/admin/users/<%= u.id %>/<%= action %>" class="inline" <% if (confirm) { %>data-confirm="<%= confirm %>"<% } %>>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="back" value="<%= back %>">
     <button class="btn btn-small <%= cls || '' %>" type="submit"><%= label %></button>
   </form>
 <% } %>
-<div class="user-list">
-<% users.forEach(function (u) { const self = u.id === currentUser.id; %>
-  <section class="card user-card status-<%= u.status %>">
-    <div class="user-head">
-      <div>
-        <strong><%= u.name %></strong><%= self ? ' (you)' : '' %>
-        <div class="muted small"><%= u.email %></div>
-      </div>
-      <div class="user-tags">
-        <span class="tag tag-<%= u.status %>"><%= u.status %></span>
-        <span class="tag <%= u.role === 'player' ? 'tag-pending' : '' %>"><%= u.role %><%= u.role === 'captain' && u.captain_team_name ? ` · ${u.captain_team_name}` : '' %></span>
-      </div>
-    </div>
-    <% const wantsRater = u.requested_role === 'rater' && (u.status === 'pending' || u.status === 'rejected' || u.role === 'player' || u.role === 'captain'); %>
-    <% if (wantsRater) { %>
-      <p class="small"><strong>Requested:</strong> Rater access (view and rate)</p>
-    <% } else if (u.status === 'unverified') { %>
-      <p class="small muted">Player account waiting for email confirmation.</p>
-    <% } %>
-    <% if (u.request_note) { %><p class="small">“<%= u.request_note %>”</p><% } %>
-    <p class="small muted">
-      Requested <%= fmtDate(u.created_at) %>
-      <% if (u.approved_at) { %> · approved <%= fmtDate(u.approved_at) %><%= u.approved_by_name ? ` by ${u.approved_by_name}` : '' %><% } %>
-      · 2-step: <%= u.mfa_method === 'totp' ? 'authenticator' : u.mfa_method === 'email' ? 'email' : 'not set up' %>
-      · <a href="/admin/raters/<%= u.id %>?season=all"><%= u.rating_count %> rating<%= u.rating_count === 1 ? '' : 's' %></a>
-      <% if (u.last_login_at) { %> · last sign-in <%= fmtDate(u.last_login_at) %><% } %>
-    </p>
-    <div class="actions">
-      <% if (u.status === 'pending' || u.status === 'rejected') { %>
-        <% if (u.role === 'admin') { btn(u, 'approve', 'Approve', 'btn-primary') } else { btn(u, 'approve-rater', 'Approve as Rater', 'btn-primary'); btn(u, 'approve-player', 'Approve as Player') } %>
-        <% if (u.status === 'pending') { btn(u, 'reject', 'Reject', 'btn-danger', `Reject ${u.name}'s request?`) } %>
-      <% } else if (u.status === 'approved' && !self) { %>
-        <% if (u.role !== 'admin') { btn(u, 'make-admin', 'Make admin', '', `Give ${u.name} admin permissions?`) } %>
-        <% if (u.role !== 'rater') { btn(u, 'make-rater', wantsRater ? 'Approve as Rater' : 'Make rater', wantsRater ? 'btn-primary' : '') } %>
-        <% if (u.role !== 'player') { btn(u, 'make-player', 'Make player', '', `Make ${u.name} a player? They'll be able to see ratings but not submit or change anything.`) } %>
-        <% if (u.role === 'player' || u.role === 'captain') { %><span class="small muted">Assign or remove captains from a team's page.</span><% } %>
-        <% btn(u, 'reset-mfa', 'Reset 2-step', '', `Reset two-step verification for ${u.name}? They'll set it up again at next sign-in.`) %>
-        <% btn(u, 'disable', 'Disable', 'btn-danger', `Disable ${u.name}? They'll be signed out immediately.`) %>
-      <% } else if (u.status === 'disabled') { %>
-        <% btn(u, 'enable', 'Re-enable') %>
+<% const link = function (params) { const q = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'); return '/admin/users' + (q ? `?${q}` : ''); } %>
+
+<nav class="user-counts" aria-label="Quick filters">
+  <a class="user-count <%= !filtered ? 'active' : '' %>" href="/admin/users"><strong><%= counts.all %></strong> All accounts</a>
+  <a class="user-count <%= filters.status === 'pending' && !filters.name ? 'active' : '' %>" href="<%= link({ status: 'pending' }) %>"><strong><%= counts.pending %></strong> Waiting for approval</a>
+  <a class="user-count <%= filters.status === 'approved' && !filters.name ? 'active' : '' %>" href="<%= link({ status: 'approved' }) %>"><strong><%= counts.approved %></strong> Approved</a>
+  <a class="user-count user-count-flag <%= filters.name === 'flagged' ? 'active' : '' %>" href="<%= link({ name: 'flagged' }) %>"><strong><%= counts.flagged %></strong> Name doesn't match a player</a>
+</nav>
+
+<form method="get" action="/admin/users" class="filters" role="search">
+  <input type="search" name="q" value="<%= filters.q %>" placeholder="Search name or email" aria-label="Search users" autocomplete="off" class="search">
+  <div class="filter-row">
+    <select name="status" aria-label="Status">
+      <option value="">Any status</option>
+      <option value="pending" <%= filters.status === 'pending' ? 'selected' : '' %>>Waiting for approval</option>
+      <option value="unverified" <%= filters.status === 'unverified' ? 'selected' : '' %>>Waiting for email confirmation</option>
+      <option value="approved" <%= filters.status === 'approved' ? 'selected' : '' %>>Approved</option>
+      <option value="rejected" <%= filters.status === 'rejected' ? 'selected' : '' %>>Rejected</option>
+      <option value="disabled" <%= filters.status === 'disabled' ? 'selected' : '' %>>Disabled</option>
+    </select>
+    <select name="role" aria-label="Role">
+      <option value="">Any role</option>
+      <option value="admin" <%= filters.role === 'admin' ? 'selected' : '' %>>Admins</option>
+      <option value="rater" <%= filters.role === 'rater' ? 'selected' : '' %>>Raters</option>
+      <option value="captain" <%= filters.role === 'captain' ? 'selected' : '' %>>Captains</option>
+      <option value="player" <%= filters.role === 'player' ? 'selected' : '' %>>Players</option>
+    </select>
+    <select name="name" aria-label="Name check">
+      <option value="">Any name</option>
+      <option value="flagged" <%= filters.name === 'flagged' ? 'selected' : '' %>>Doesn't match a player</option>
+      <option value="close" <%= filters.name === 'close' ? 'selected' : '' %>>Close to a player's name</option>
+      <option value="match" <%= filters.name === 'match' ? 'selected' : '' %>>Matches a player</option>
+      <option value="checked" <%= filters.name === 'checked' ? 'selected' : '' %>>Marked as checked</option>
+    </select>
+    <select name="sort" aria-label="Sort">
+      <option value="">Sort: Name</option>
+      <option value="newest" <%= filters.sort === 'newest' ? 'selected' : '' %>>Sort: Newest sign-up</option>
+      <option value="login" <%= filters.sort === 'login' ? 'selected' : '' %>>Sort: Last sign-in</option>
+    </select>
+    <button class="btn" type="submit">Filter</button>
+    <% if (filtered) { %><a class="btn btn-small" href="/admin/users">Clear</a><% } %>
+  </div>
+</form>
+
+<% if (filters.name === 'flagged') { %>
+  <div class="alert alert-info">
+    These accounts' names don't match anyone listed as a player (any season), so they may be spam, tests or typos.
+    Check each one: <strong>Mark as checked</strong> keeps it and stops the flag; <strong>Delete</strong> removes it.
+    Accounts with ratings can't be deleted (that would delete their ratings); disable them instead.
+  </div>
+<% } %>
+
+<p class="muted small"><%= shown %> account<%= shown === 1 ? '' : 's' %><%= filtered ? ` of ${counts.all}` : '' %></p>
+
+<% if (!shown) { %><p class="muted">No accounts match.</p><% } %>
+
+<% const bulk = filters.name === 'flagged' && groups.some((g) => g.users.some((u) => u.canDelete)); %>
+<% if (bulk) { %>
+  <form id="bulk-delete" method="post" action="/admin/users/delete" data-confirm="Delete the ticked accounts? This can't be undone.">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="back" value="<%= back %>">
+  </form>
+<% } %>
+
+<% groups.forEach(function (g) { const sorted = filters.sort ? g.users : g.users.slice().sort((a, b) => (b.flagged ? 1 : 0) - (a.flagged ? 1 : 0)); %>
+  <h2 class="user-group"><%= g.label %> <span class="muted">(<%= g.users.length %>)</span></h2>
+  <div class="user-list">
+  <% sorted.forEach(function (u) { const self = u.self; const wantsRater = u.requested_role === 'rater' && (u.status === 'pending' || u.status === 'rejected' || u.role === 'player' || u.role === 'captain'); %>
+    <details class="card user-card status-<%= u.status %><%= u.flagged ? ' user-flagged' : '' %>" <%= u.status === 'pending' || g.users.length === 1 ? 'open' : '' %>>
+      <summary class="user-head">
+        <span class="user-name">
+          <% if (bulk && u.canDelete) { %><input type="checkbox" name="user_ids" value="<%= u.id %>" form="bulk-delete" aria-label="Tick <%= u.name %> to delete"><% } %>
+          <strong><%= u.name %></strong><%= self ? ' (you)' : '' %>
+          <span class="muted small user-email"><%= u.email %></span>
+        </span>
+        <span class="user-tags">
+          <% if (u.flagged) { %><span class="tag tag-rejected"><%= u.match.status === 'incomplete' ? 'No last name' : 'No matching player' %></span><% } %>
+          <% if (u.match.status === 'close' && !u.name_checked_at) { %><span class="tag tag-warn">Close match</span><% } %>
+          <span class="tag tag-<%= u.status %>"><%= u.status === 'unverified' ? 'unconfirmed' : u.status %></span>
+          <span class="tag <%= u.role === 'player' ? 'tag-pending' : '' %>"><%= u.role %><%= u.role === 'captain' && u.captain_team_name ? ` · ${u.captain_team_name}` : '' %></span>
+        </span>
+      </summary>
+      <% if (wantsRater) { %>
+        <p class="small"><strong>Requested:</strong> Rater access (view and rate)</p>
+      <% } else if (u.status === 'unverified') { %>
+        <p class="small muted">Player account waiting for email confirmation.</p>
       <% } %>
-    </div>
-  </section>
+      <% if (u.request_note) { %><p class="small">“<%= u.request_note %>”</p><% } %>
+      <p class="small user-match">
+        <% if (u.match.status === 'match') { %>
+          Player: <% u.match.players.forEach(function (p, i) { %><%= i ? ', ' : '' %><a href="/players/<%= p.id %>"><%= p.name %></a><% }) %>
+        <% } else if (u.match.status === 'close') { %>
+          No exact player match. Close: <% u.match.players.forEach(function (p, i) { %><%= i ? ', ' : '' %><a href="/players/<%= p.id %>"><%= p.name %></a><% }) %>
+        <% } else if (u.match.status === 'incomplete') { %>
+          Name has no last name, so it can't be matched to a player.
+        <% } else { %>
+          No player listed with this name.
+        <% } %>
+        <% if (u.name_checked_at) { %><span class="muted"> · Checked <%= fmtDate(u.name_checked_at) %><%= u.name_checked_by_name ? ` by ${u.name_checked_by_name}` : '' %></span><% } %>
+      </p>
+      <p class="small muted">
+        Signed up <%= fmtDate(u.created_at) %>
+        <% if (u.approved_at) { %> · approved <%= fmtDate(u.approved_at) %><%= u.approved_by_name ? ` by ${u.approved_by_name}` : '' %><% } %>
+        · 2-step: <%= u.mfa_method === 'totp' ? 'authenticator' : u.mfa_method === 'email' ? 'email' : 'not set up' %>
+        · <a href="/admin/raters/<%= u.id %>?season=all"><%= u.rating_count %> rating<%= u.rating_count === 1 ? '' : 's' %></a>
+        · <%= u.last_login_at ? `last sign-in ${fmtDate(u.last_login_at)}` : 'never signed in' %>
+      </p>
+      <div class="actions">
+        <% if (u.status === 'pending' || u.status === 'rejected') { %>
+          <% if (u.role === 'admin') { btn(u, 'approve', 'Approve', 'btn-primary') } else { btn(u, 'approve-rater', 'Approve as Rater', 'btn-primary'); btn(u, 'approve-player', 'Approve as Player') } %>
+          <% if (u.status === 'pending') { btn(u, 'reject', 'Reject', 'btn-danger', `Reject ${u.name}'s request?`) } %>
+        <% } else if (u.status === 'approved' && !self) { %>
+          <% if (u.role !== 'admin') { btn(u, 'make-admin', 'Make admin', '', `Give ${u.name} admin permissions?`) } %>
+          <% if (u.role !== 'rater') { btn(u, 'make-rater', wantsRater ? 'Approve as Rater' : 'Make rater', wantsRater ? 'btn-primary' : '') } %>
+          <% if (u.role !== 'player') { btn(u, 'make-player', 'Make player', '', `Make ${u.name} a player? They'll be able to see ratings but not submit or change anything.`) } %>
+          <% if (u.role === 'player' || u.role === 'captain') { %><span class="small muted">Assign or remove captains from a team's page.</span><% } %>
+          <% btn(u, 'reset-mfa', 'Reset 2-step', '', `Reset two-step verification for ${u.name}? They'll set it up again at next sign-in.`) %>
+          <% btn(u, 'disable', 'Disable', 'btn-danger', `Disable ${u.name}? They'll be signed out immediately.`) %>
+        <% } else if (u.status === 'disabled') { %>
+          <% btn(u, 'enable', 'Re-enable') %>
+        <% } %>
+      </div>
+      <% if (u.match.status !== 'match' || u.name_checked_at || u.canDelete) { %>
+      <div class="actions user-name-actions">
+        <% if (u.flagged || (u.match.status === 'close' && !u.name_checked_at)) { %>
+          <form method="post" action="/admin/users/<%= u.id %>/name-check" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="back" value="<%= back %>">
+            <button class="btn btn-small" type="submit">Mark as checked</button>
+          </form>
+        <% } else if (u.name_checked_at) { %>
+          <form method="post" action="/admin/users/<%= u.id %>/name-check" class="inline">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="back" value="<%= back %>">
+            <input type="hidden" name="action" value="undo">
+            <button class="btn btn-small" type="submit">Undo checked</button>
+          </form>
+        <% } %>
+        <% if (u.canDelete) { %>
+          <% btn(u, 'delete', 'Delete account', 'btn-danger', `Delete ${u.name}'s account (${u.email})? This can't be undone.`) %>
+        <% } else if (!self && u.rating_count && u.flagged) { %>
+          <span class="small muted">Has ratings, so it can't be deleted; disable it instead.</span>
+        <% } %>
+      </div>
+      <% } %>
+    </details>
+  <% }) %>
+  </div>
 <% }) %>
-</div>
+
+<% if (bulk) { %>
+  <p><button class="btn btn-danger" type="submit" form="bulk-delete">Delete ticked accounts</button></p>
+<% } %>
 <%- include('../partials/foot') %>

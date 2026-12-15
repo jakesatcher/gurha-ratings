@@ -2095,3 +2095,52 @@ test('the site asks search engines not to index or crawl it', async () => {
   const home = await h.request(app).get('/');
   assert.match(home.text, /<meta name="robots" content="noindex, nofollow">/);
 });
+
+test('admin users page: sections, search, name check flags, delete', async () => {
+  const admin = await h.login(app, (await h.createUser({ email: 'uadmin@example.com', name: 'Una Admin', role: 'admin' })).email);
+  await h.post(admin, '/admin/players', { first_name: 'Kerry', last_name: 'Listedplayer', team: 'Users Team', division: 'D2', jersey_number: '4' }, '/admin/players/new');
+  const real = await h.createUser({ email: 'kerry@example.com', name: 'Kerry Listedplayer', role: 'player' });
+  const close = await h.createUser({ email: 'kerri@example.com', name: 'Kerr Listedplayer', role: 'player' });
+  const spam = await h.createUser({ email: 'spam1@example.com', name: 'Xqzt Spammer', role: 'player', status: 'pending' });
+  const spam2 = await h.createUser({ email: 'spam2@example.com', name: 'Zzyx Robot', role: 'player' });
+  const rater = await h.createUser({ email: 'nomatchrater@example.com', name: 'Qwop Nomatch', role: 'rater' });
+  const p = await h.db.one(`SELECT id FROM players WHERE last_name = 'Listedplayer'`);
+  await h.db.query(`INSERT INTO ratings (season_id, player_id, rater_id, scale) SELECT id, $1, $2, 2 FROM seasons WHERE is_current`, [p.id, rater.id]);
+
+  const page = (await admin.get('/admin/users')).text;
+  assert.match(page, /Waiting for approval <span class="muted">\(\d+\)<\/span>/);
+  assert.match(page, /Name doesn't match a player/);
+  assert.match(page, new RegExp(`Player: <a href="/players/${p.id}">Kerry Listedplayer</a>`));
+
+  const flagged = (await admin.get('/admin/users?name=flagged')).text;
+  assert.match(flagged, /Xqzt Spammer/);
+  assert.match(flagged, /Zzyx Robot/);
+  assert.doesNotMatch(flagged, /kerry@example.com/);
+  assert.doesNotMatch(flagged, /kerri@example.com/, 'close matches are not flagged');
+  assert.match((await admin.get('/admin/users?name=close')).text, /Kerr Listedplayer/);
+  const search = (await admin.get('/admin/users?q=spam1')).text;
+  assert.match(search, /Xqzt Spammer/);
+  assert.doesNotMatch(search, /Zzyx Robot/);
+
+  // Mark as checked removes the flag; undo brings it back
+  const back = '/admin/users?name=flagged';
+  const chk = await h.post(admin, `/admin/users/${spam2.id}/name-check`, { back }, back);
+  assert.strictEqual(chk.headers.location, back);
+  assert.doesNotMatch((await admin.get(back)).text, /spam2@example\.com/);
+  assert.match((await admin.get('/admin/users?name=checked')).text, /spam2@example\.com/);
+  await h.post(admin, `/admin/users/${spam2.id}/name-check`, { action: 'undo' }, back);
+  assert.match((await admin.get(back)).text, /spam2@example\.com/);
+
+  // Delete one, then bulk-delete; an account with ratings is refused
+  await h.post(admin, `/admin/users/${spam.id}/delete`, { back }, back);
+  assert.strictEqual(await h.db.one('SELECT id FROM users WHERE id = $1', [spam.id]), null);
+  assert.ok(await h.db.one(`SELECT 1 FROM audit_log WHERE action = 'user_deleted' AND entity_id = $1`, [spam.id]));
+  await h.post(admin, '/admin/users/delete', { user_ids: [spam2.id, rater.id], back }, back);
+  assert.strictEqual(await h.db.one('SELECT id FROM users WHERE id = $1', [spam2.id]), null);
+  assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [rater.id]), 'raters with ratings are kept');
+  const me = await h.db.one(`SELECT id FROM users WHERE email = 'uadmin@example.com'`);
+  await h.post(admin, `/admin/users/${me.id}/delete`, {}, '/admin/users');
+  assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [me.id]), 'cannot delete yourself');
+  assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [real.id]));
+  assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [close.id]));
+});

@@ -322,6 +322,24 @@ legend h2 { margin: 0; }
 .user-tags { display: flex; gap: .25rem; align-items: flex-start; }
 .user-card.status-pending { border-left: 4px solid var(--tier-d); }
 .user-card p { margin: .4rem 0; }
+.user-counts { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 1rem; }
+.user-count { display: inline-flex; align-items: baseline; gap: .35rem; padding: .45rem .8rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); text-decoration: none; font-size: .9rem; }
+.user-count strong { font-size: 1.05rem; }
+.user-count.active { background: var(--brand-2); border-color: var(--brand-2); color: #fff; }
+.user-count-flag strong { color: var(--err-text); }
+.user-count-flag.active strong { color: #fff; }
+.user-group { margin: 1.25rem 0 .5rem; font-size: 1.1rem; }
+.user-list details.user-card { padding-top: .6rem; padding-bottom: .6rem; }
+.user-card > summary { cursor: pointer; list-style: none; align-items: center; }
+.user-card > summary::-webkit-details-marker { display: none; }
+.user-card > summary .user-name::before { content: '▸'; display: inline-block; width: 1em; color: var(--muted); transition: transform .15s; }
+.user-card[open] > summary .user-name::before { transform: rotate(90deg); }
+.user-name { min-width: 0; overflow-wrap: anywhere; }
+.user-name input[type=checkbox] { width: 1.1rem; height: 1.1rem; margin: 0 .35rem 0 0; vertical-align: middle; }
+.user-email { margin-left: .35rem; }
+.user-tags { flex-wrap: wrap; }
+.user-card.user-flagged { border-left: 4px solid var(--err-text); }
+.user-name-actions { margin-top: .4rem; }
 
 /* ---------- Team report ---------- */
 .report-head h2 { margin-bottom: 0; text-transform: uppercase; letter-spacing: .04em; }

@@ -169,3 +169,20 @@ test('email links: APP_URL on an old redirecting hostname (or localhost on the l
   assert.deepStrictEqual(linkWarnings('http://localhost:3000', [], false), []);
   assert.match(linkWarnings('not a url', [], true)[0], /isn't a valid address/);
 });
+
+test('account names are matched to listed players', () => {
+  const { buildMatcher } = require('../src/lib/user-match');
+  const match = buildMatcher([
+    { id: 1, first_name: 'Matthew', last_name: "O'Brien" },
+    { id: 2, first_name: 'Sam', last_name: 'Kowalski' },
+    { id: 3, first_name: 'José', last_name: 'Núñez' },
+  ]);
+  assert.strictEqual(match('matthew obrien').status, 'match');
+  assert.deepStrictEqual(match('Matthew OBrien').players.map((p) => p.id), [1]);
+  assert.strictEqual(match('Jose Nunez').status, 'match', 'accents and case are ignored');
+  assert.strictEqual(match('Matt OBrien').status, 'close', 'short first name');
+  assert.strictEqual(match('Sam Kowalsky').status, 'close', 'last name one letter off');
+  assert.strictEqual(match('Spam Bot').status, 'none');
+  assert.strictEqual(match('Sam Smith').status, 'none');
+  assert.strictEqual(match('Madonna').status, 'incomplete');
+});

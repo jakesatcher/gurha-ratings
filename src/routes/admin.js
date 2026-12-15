@@ -18,6 +18,7 @@ const { isLevel } = require('../lib/levels');
 const R = require('../lib/ratings');
 const roster = require('../lib/roster');
 const { nameKey } = require('../lib/identity');
+const { userMatcher } = require('../lib/user-match');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
@@ -74,15 +75,120 @@ router.get('/', async (req, res) => {
 
 // ---------- Users ----------
 
+const USER_STATUS_GROUPS = [
+  ['pending', 'Waiting for approval'],
+  ['unverified', 'Waiting for email confirmation'],
+  ['approved', 'Approved'],
+  ['rejected', 'Rejected'],
+  ['disabled', 'Disabled'],
+];
+
+function usersBack(req) {
+  const back = String(req.body.back || '');
+  return back.startsWith('/admin/users') && !back.startsWith('//') ? back : '/admin/users';
+}
+
 router.get('/users', async (req, res) => {
-  const users = await db.many(
+  const all = await db.many(
     `SELECT u.*, a.name AS approved_by_name, (SELECT count(*) FROM ratings r WHERE r.rater_id = u.id)::int AS rating_count,
-            ct.name AS captain_team_name
+            ct.name AS captain_team_name, nc.name AS name_checked_by_name
        FROM users u LEFT JOIN users a ON a.id = u.approved_by LEFT JOIN teams ct ON ct.id = u.captain_team_id
+       LEFT JOIN users nc ON nc.id = u.name_checked_by
       WHERE u.can_login -- paper raters (no login) are listed under Admin → Paper forms
-      ORDER BY CASE u.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, lower(u.name)`
+      ORDER BY lower(u.name), u.id`
   );
-  res.render('admin/users', { title: 'Users', users });
+  const match = await userMatcher();
+  const admins = all.filter((u) => u.role === 'admin' && u.status === 'approved').length;
+  for (const u of all) {
+    u.match = match(u.name);
+    u.flagged = (u.match.status === 'none' || u.match.status === 'incomplete') && !u.name_checked_at;
+    u.self = u.id === req.user.id;
+    u.lastAdmin = u.role === 'admin' && u.status === 'approved' && admins <= 1;
+    u.canDelete = !u.self && !u.lastAdmin && u.rating_count === 0;
+  }
+
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const filters = { q: str(req.query.q), status: str(req.query.status), role: str(req.query.role), name: str(req.query.name), sort: str(req.query.sort) };
+  const words = filters.q.toLowerCase().split(/\s+/).filter(Boolean);
+  let users = all.filter((u) => {
+    const hay = `${u.name} ${u.email || ''}`.toLowerCase();
+    if (words.some((w) => !hay.includes(w))) return false;
+    if (filters.status && u.status !== filters.status) return false;
+    if (filters.role && u.role !== filters.role) return false;
+    if (filters.name === 'flagged' && !u.flagged) return false;
+    if (filters.name === 'checked' && !u.name_checked_at) return false;
+    if (['match', 'close'].includes(filters.name) && u.match.status !== filters.name) return false;
+    return true;
+  });
+  const time = (d) => (d ? new Date(d).getTime() : 0);
+  if (filters.sort === 'newest') users.sort((a, b) => time(b.created_at) - time(a.created_at));
+  else if (filters.sort === 'login') users.sort((a, b) => time(b.last_login_at) - time(a.last_login_at));
+
+  const counts = {
+    all: all.length,
+    pending: all.filter((u) => u.status === 'pending').length,
+    approved: all.filter((u) => u.status === 'approved').length,
+    flagged: all.filter((u) => u.flagged).length,
+    closed: all.filter((u) => u.status === 'rejected' || u.status === 'disabled').length,
+  };
+  // Without a status filter the list is split into sections by status; flagged accounts are first in each.
+  const groups = filters.status
+    ? [{ key: filters.status, label: (USER_STATUS_GROUPS.find(([k]) => k === filters.status) || [, filters.status])[1], users }]
+    : USER_STATUS_GROUPS.map(([key, label]) => ({ key, label, users: users.filter((u) => u.status === key) })).filter((g) => g.users.length);
+  const filtered = Object.values(filters).some(Boolean);
+  res.render('admin/users', { title: 'Users', groups, filters, filtered, counts, shown: users.length, back: req.originalUrl });
+});
+
+// Accounts are deleted only when they have no ratings (deleting a rater would delete their ratings);
+// otherwise disable them.
+async function deleteUser(req, target) {
+  if (target.id === req.user.id) return 'You cannot delete your own account.';
+  if (target.role === 'admin' && target.status === 'approved' && (await adminCount()) <= 1) return 'You cannot delete the last admin.';
+  const { n } = await db.one('SELECT count(*)::int AS n FROM ratings WHERE rater_id = $1', [target.id]);
+  if (n) return `${target.name} has ${n} rating${n === 1 ? '' : 's'}; disable the account instead so the ratings are kept.`;
+  await db.query(`DELETE FROM user_sessions WHERE (sess ->> 'userId') = $1::text`, [target.id]);
+  await db.query('DELETE FROM users WHERE id = $1', [target.id]);
+  await audit(req.user.id, 'user_deleted', 'user', target.id, { email: target.email, name: target.name });
+  return null;
+}
+
+router.post('/users/delete', async (req, res) => {
+  const ids = [].concat(req.body.user_ids || []).map(Number).filter(Number.isInteger);
+  let deleted = 0;
+  const skipped = [];
+  for (const uid of ids) {
+    const target = await db.one('SELECT * FROM users WHERE id = $1 AND can_login', [uid]);
+    if (!target) continue;
+    const err = await deleteUser(req, target);
+    if (err) skipped.push(err);
+    else deleted++;
+  }
+  if (deleted) req.flash('success', `${deleted} account${deleted === 1 ? '' : 's'} deleted.`);
+  if (skipped.length) req.flash('error', skipped.join(' '));
+  if (!deleted && !skipped.length) req.flash('error', 'Tick the accounts to delete first.');
+  res.redirect(usersBack(req));
+});
+
+router.post('/users/:id/delete', async (req, res) => {
+  const target = await db.one('SELECT * FROM users WHERE id = $1 AND can_login', [id(req)]);
+  if (!target) return res.redirect('/admin/users');
+  const err = await deleteUser(req, target);
+  req.flash(err ? 'error' : 'success', err || `${target.name}'s account deleted.`);
+  res.redirect(usersBack(req));
+});
+
+router.post('/users/:id/name-check', async (req, res) => {
+  const target = await db.one('SELECT * FROM users WHERE id = $1', [id(req)]);
+  if (!target) return res.redirect('/admin/users');
+  const undo = req.body.action === 'undo';
+  await db.query('UPDATE users SET name_checked_at = $1, name_checked_by = $2, updated_at = now() WHERE id = $3', [
+    undo ? null : new Date(),
+    undo ? null : req.user.id,
+    target.id,
+  ]);
+  await audit(req.user.id, undo ? 'user_name_check_cleared' : 'user_name_checked', 'user', target.id, { name: target.name });
+  req.flash('success', undo ? `${target.name} is flagged again if their name doesn't match a player.` : `${target.name} marked as checked; they won't be flagged.`);
+  res.redirect(usersBack(req));
 });
 
 async function adminCount() {
@@ -164,7 +270,7 @@ router.post('/users/:id/:action', async (req, res) => {
       return res.redirect('/admin/users');
   }
   await audit(req.user.id, `user_${action.replace('-', '_')}`, 'user', target.id, { email: target.email });
-  res.redirect('/admin/users');
+  res.redirect(usersBack(req));
 });
 
 // ---------- Players ----------
