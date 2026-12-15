@@ -186,3 +186,65 @@ test('account names are matched to listed players', () => {
   assert.strictEqual(match('Sam Smith').status, 'none');
   assert.strictEqual(match('Madonna').status, 'incomplete');
 });
+
+test('roster CSV import: parsing, columns and player matching', () => {
+  const RI = require('../public/js/roster-import');
+  const { GRADES, MAX_POINTS } = require('../src/lib/levels');
+  assert.deepStrictEqual(RI.parseCsv('﻿a,"b, ""c"""\r\n\r\n1,"two\nlines"\n'), [['a', 'b, "c"'], ['1', 'two\nlines']]);
+  assert.deepStrictEqual(RI.parseCsv('Player;Number\nSmith;4'), [['Player', 'Number'], ['Smith', '4']], 'semicolons');
+
+  const read = RI.readRoster(RI.parseCsv([
+    'First Name,Last Name,Jersey #,Position,Sub,Level,Points',
+    'José,Núñez,#9,F,,,',
+    'Pat,Keeper,1,Goalie,,,',
+    'Robin,Hood (sub),5,D,,,',
+    'New,Guy,,F,yes,C2 Medium,',
+    'Other,Guy,,F,,,7.25',
+    'Big,Number,,F,,,99',
+  ].join('\n')), GRADES, MAX_POINTS);
+  assert.strictEqual(read.error, null);
+  const [jose, pat, robin, newGuy, other, big] = read.rows;
+  assert.strictEqual(jose.jersey, '9');
+  assert.strictEqual(pat.goalie, true);
+  assert.strictEqual(robin.sub, true);
+  assert.strictEqual(robin.last, 'Hood');
+  assert.strictEqual(newGuy.sub, true);
+  assert.strictEqual(newGuy.grade.key, 'C2:M');
+  assert.strictEqual(other.pts, 7.25);
+  assert.strictEqual(big.pts, null, 'out of range points are ignored');
+  assert.strictEqual(RI.gradeFrom('c2:h', GRADES).key, 'C2:H');
+  assert.strictEqual(RI.gradeFrom('D1', GRADES).key, 'D1:M');
+  assert.strictEqual(RI.gradeFrom('Beginner', GRADES).key, 'BEG');
+  assert.strictEqual(RI.gradeFrom('C1 High', GRADES).key, 'C1/B2:H');
+  assert.strictEqual(RI.gradeFrom('b2-low', GRADES).key, 'C1/B2:L');
+  assert.strictEqual(RI.gradeFrom('C1B2', GRADES).key, 'C1/B2:M');
+  assert.strictEqual(RI.gradeFrom('Z9 High', GRADES), null);
+  assert.ok(RI.readRoster(RI.parseCsv('Number,Team\n4,Sloths'), GRADES, MAX_POINTS).error, 'headers without a name column');
+  assert.ok(RI.readRoster(RI.parseCsv(',,\n'), GRADES, MAX_POINTS).error, 'empty');
+  assert.deepStrictEqual(RI.readRoster(RI.parseCsv('Alex Smith,4\nJordan Lee,7'), GRADES, MAX_POINTS).rows.map((r) => [r.last, r.jersey]), [['Smith', '4'], ['Lee', '7']], 'no header row');
+
+  // The roster builder's own CSV download reads back in: title row skipped, Removed and summary rows dropped
+  const back = RI.readRoster(RI.parseCsv([
+    'Roster model (not an official roster),Winter,Sloths,D2', '',
+    'Team,Player,Number,Role,Change,Rating,Level',
+    'Sloths,"Smith, Alex (over max rating)",12,Sub,On roster,6.00,C2',
+    'Sloths,Dream Player,,Regular,Hypothetical,9.00,C1/B2',
+    'Sloths,"Gone, Gary",,Not counted,Removed,3.00,D1', '',
+    'Sloths,Team points total,,2 players (1 sub),Cap 34.00 (19.00 under),15.00,',
+  ].join('\n')), GRADES, MAX_POINTS);
+  assert.deepStrictEqual(back.rows.map((r) => [r.first, r.last, r.sub, r.pts]), [['Alex', 'Smith', true, 6], ['Dream', 'Player', false, 9]]);
+  assert.deepStrictEqual(back.skipped.map((s) => s.name), ['Gone, Gary']);
+  assert.strictEqual(back.rows[0].team, 'Sloths');
+
+  const match = RI.playerMatcher([
+    { id: 1, n: 'Núñez, José', t: [[10, '9', 0, 0]] },
+    { id: 2, n: 'Smith, Alex', t: [[10, '', 0, 0]] },
+    { id: 3, n: 'Smith, Alex', t: [[11, '', 0, 0]] },
+    { id: 4, n: 'Lee, Jordan Michael', t: [] },
+  ]);
+  assert.strictEqual(match(jose).player.id, 1, 'accents ignored');
+  assert.strictEqual(match({ first: 'Alex', last: 'Smith' }, 11).player.id, 3, 'prefers the chosen team');
+  assert.strictEqual(match({ first: 'Alex', last: 'Smith' }, 11).others, 1);
+  assert.strictEqual(match({ first: 'Jordan', last: 'Lee' }).player.id, 4, 'middle names');
+  assert.strictEqual(match({ first: 'Nobody', last: 'Here' }), null);
+});

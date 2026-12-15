@@ -6,6 +6,7 @@
   </div>
   <div class="actions no-print">
     <button class="btn btn-small" type="button" data-print>Print</button>
+    <a class="btn btn-small" href="#rb-import">Import CSV</a>
     <form method="post" action="/roster-builder/export.csv" class="inline" id="rb-csv-form">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <input type="hidden" name="model" id="rb-model" value="">
@@ -28,6 +29,7 @@
     </select>
     <noscript><button class="btn" type="submit">Load</button></noscript>
     <button class="btn btn-small" type="button" id="rb-reset" hidden>Reset to the real roster</button>
+    <button class="btn btn-small" type="button" id="rb-clear" hidden>Start over</button>
   </form>
 </section>
 
@@ -36,6 +38,7 @@
     <h2>GURHA Recreational Hockey</h2>
     <p class="report-sub">Roster model (not an official roster) · <%= season.name %> · <span id="rb-print-team"></span> · <%= fmtDate(new Date()) %></p>
   </div>
+  <p id="rb-restored" class="small muted no-print" hidden>Restored your roster model from earlier in this browser tab.</p>
   <div id="rb-summary" class="rb-summary"></div>
   <div class="table-wrap">
     <table class="table compact rb-table">
@@ -65,6 +68,22 @@
       <button class="btn" type="submit">Add</button>
     </form>
   </div>
+</section>
+
+<section class="card rb-import no-print" id="rb-import">
+  <h2>Import from CSV</h2>
+  <p class="small muted">Load a roster from a spreadsheet saved as CSV. The file is read in your browser only: it isn't uploaded or saved, and the imported roster lasts only while this browser tab is open (it's kept if you reload the page). Columns: <strong>Player</strong> (or <strong>First name</strong> and <strong>Last name</strong>), and optionally <strong>Number</strong>, <strong>Sub</strong> (Yes / Sub), <strong>Position</strong> (G for goalies), and a <strong>Rating</strong> (points) or <strong>Level</strong> (e.g. C2 Medium) for players who aren't listed. Listed players always use their rating from the site. A CSV downloaded from this page can be imported back. <a href="/static/roster-template.csv" download>Download a template</a>.</p>
+  <form id="rb-import-form" class="rb-import-form">
+    <label for="rb-file" class="sr-hidden">CSV file</label>
+    <input id="rb-file" type="file" accept=".csv,.txt,text/csv">
+    <fieldset class="rb-import-mode">
+      <legend class="sr-hidden">Import mode</legend>
+      <label><input type="radio" name="rb-mode" value="replace" checked> Replace the roster</label>
+      <label><input type="radio" name="rb-mode" value="add"> Add to the roster</label>
+    </fieldset>
+    <button class="btn" type="submit">Import</button>
+  </form>
+  <div id="rb-import-result" aria-live="polite"></div>
 </section>
 
 <script type="application/json" id="rb-data"><%- dataJson %></script>

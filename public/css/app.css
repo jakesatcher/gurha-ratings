@@ -751,6 +751,18 @@ html { scroll-padding-top: 1rem; }
 .rb-hypo { display: flex; flex-direction: column; gap: .4rem; }
 .rb-hypo input, .rb-hypo select { margin: 0; }
 .rb-hypo .btn { align-self: flex-start; }
+.rb-import-form { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.rb-import-form input[type=file] { margin: 0; max-width: 100%; }
+.rb-import-mode { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.rb-import-mode label { display: inline-flex; align-items: center; gap: .35rem; margin: 0; font-weight: 500; }
+.rb-import-mode input { width: auto; margin: 0; }
+#rb-import-result { margin-top: .75rem; }
+#rb-import-result .alert { margin-bottom: .5rem; }
+.rb-pending { border: 1px solid var(--border); border-radius: 10px; padding: .75rem 1rem; }
+.rb-pending-list { list-style: none; margin: .5rem 0; padding: 0; }
+.rb-pending-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; padding: .4rem 0; border-top: 1px solid var(--border); }
+.rb-pending-actions { display: flex; gap: .4rem; align-items: center; }
+.rb-pending-actions select { margin: 0; width: auto; max-width: 12rem; }
 .rb-print-head { display: none; }
 @media print {
   .rb-print-head { display: block; }

@@ -1319,6 +1319,21 @@ test('roster builder: model a team from its roster, download the model as CSV, n
   assert.match(lines[0], /^Roster model \(not an official roster\)/);
   assert.deepStrictEqual(await h.db.one('SELECT count(*)::int AS n FROM team_rosters'), before, 'no roster changes');
   assert.strictEqual((await h.post(pl, '/roster-builder/export.csv', { model: 'nope' }, '/roster-builder')).status, 400);
+
+  // CSV import is read in the browser; the page has the form and the importer script, and the
+  // download accepts imported players' points and goalie flags
+  assert.match(page.text, /id="rb-import-form"/);
+  assert.match(page.text, /\/static\/js\/roster-import\.js\?v=/);
+  assert.strictEqual((await h.request(app).get('/static/roster-template.csv')).status, 200);
+  const imported = (await h.post(pl, '/roster-builder/export.csv', { model: JSON.stringify({ team: team.id, entries: [
+    { name: 'Imported Skater', pts: 7.25, jersey: '3' },
+    { name: 'Imported Goalie', pts: 12, goalie: true },
+    { name: 'Too High', pts: 50 },
+  ] }) }, '/roster-builder')).text;
+  assert.match(imported, /Imported Skater,3,Regular,Hypothetical,7\.25,C2/);
+  assert.match(imported, /Imported Goalie,,Goalie,Hypothetical,12\.00/);
+  assert.doesNotMatch(imported, /Too High/);
+  assert.match(imported, /Team points total,,1 players \(0 subs\),[^\n]*,7\.25/);
 });
 
 test('old hostnames (REDIRECT_HOSTS) forward to APP_URL with the path; health checks and webhooks stay put', async () => {

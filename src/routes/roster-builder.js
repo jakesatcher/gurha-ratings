@@ -54,10 +54,11 @@ router.get('/roster-builder', requireAuth, async (req, res) => {
   const start = teams.find((t) => t.id === asked) || teams.find((t) => t.id === own) || null;
   const data = {
     season: req.season.name,
+    seasonId: req.season.id,
     rosterSize: TS.ROSTER_SIZE,
     maxPoints: levels.MAX_POINTS,
     bounds: levels.BOUNDS.map((b) => [b.level, b.upper === Infinity ? null : b.upper, b.tier]),
-    grades: levels.GRADES.map((g) => ({ key: g.key, label: g.label, points: g.points })),
+    grades: levels.GRADES.map((g) => ({ key: g.key, label: g.label, points: g.points, level: g.level, step: g.step })),
     teams,
     players: players.map((p) => {
       const s = summaries.get(p.id);
@@ -77,7 +78,7 @@ router.get('/roster-builder', requireAuth, async (req, res) => {
     teams,
     start,
     dataJson: jsonForScript(data),
-    scripts: ['js/roster-builder.js'],
+    scripts: ['js/roster-import.js', 'js/roster-builder.js'],
   });
 });
 
@@ -87,7 +88,7 @@ const clean = (v, max) =>
     .filter((ch) => { const c = ch.codePointAt(0); return c >= 0x20 && c !== 0x7f && !(c >= 0x2028 && c <= 0x2029); })
     .join('').replace(/\s+/g, ' ').trim().slice(0, max);
 
-// model = { team: <id>, entries: [{ id?: <player id>, name?, grade?: <grade key>, jersey?, sub?: bool }],
+// model = { team: <id>, entries: [{ id?: <player id>, name?, grade?: <grade key>, pts?: <0–20>, jersey?, sub?: bool, goalie?: bool }],
 //           removed: [<player id>] }. Ratings always come from the database (or the chosen grade for a
 // hypothetical player), never from the client.
 router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
@@ -112,12 +113,18 @@ router.post('/roster-builder/export.csv', requireAuth, async (req, res) => {
       seen.add(p.id);
       const s = summaries.get(p.id);
       const spot = team ? p.memberships.find((m) => m.team_id === team.id) : null;
-      const goalie = TS.isGoaliePosition(spot ? spot.position : p.position);
+      const goalie = e.goalie === true || TS.isGoaliePosition(spot ? spot.position : p.position);
       rows.push({ p, name: playerName(p), jersey, sub, goalie, change: onTeam(p) ? 'On roster' : 'Added', rating: s.avgOverall, level: s.level });
     } else {
+      // A hypothetical player has a grade, or points (0–20, e.g. from an imported CSV).
+      const pts = e.pts === undefined || e.pts === null || e.pts === '' ? NaN : Number(e.pts);
       const g = levels.gradeByKey(String(e.grade || ''));
-      if (!g) continue;
-      rows.push({ p: { id: `h${rows.length}`, first_name: clean(e.name, 60) || 'New player', last_name: '(hypothetical)' }, name: clean(e.name, 60) || 'New player', jersey, sub, goalie: false, change: 'Hypothetical', rating: g.points, level: g.level });
+      let rating;
+      if (Number.isFinite(pts) && pts >= 0 && pts <= levels.MAX_POINTS) rating = levels.roundHalfUp(pts, 2);
+      else if (g) rating = g.points;
+      else continue;
+      const name = clean(e.name, 60) || 'New player';
+      rows.push({ p: { id: `h${rows.length}`, first_name: name, last_name: '(hypothetical)' }, name, jersey, sub, goalie: e.goalie === true, change: 'Hypothetical', rating, level: levels.levelForScore(rating) });
     }
   }
   const removed = (Array.isArray(model.removed) ? model.removed : []).slice(0, MAX_ENTRIES)

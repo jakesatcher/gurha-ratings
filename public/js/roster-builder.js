@@ -53,10 +53,10 @@
     if (e.id != null) {
       var p = PLAYERS[e.id];
       var s = state.team ? spotOn(p, state.team.id) : null;
-      return { name: p.n, rating: p.r, level: p.lv, goalie: s ? !!s[3] : !!p.g };
+      return { name: p.n, rating: p.r, level: p.lv, goalie: !!e.goalie || (s ? !!s[3] : !!p.g) };
     }
-    var g = GRADES[e.grade];
-    return { name: e.name || 'New player', rating: g.points, level: (levelFor(g.points) || [null])[0], goalie: false };
+    var pts = e.pts != null ? round(e.pts, 2) : GRADES[e.grade].points;
+    return { name: e.name || 'New player', rating: pts, level: (levelFor(pts) || [null])[0], goalie: !!e.goalie };
   }
 
   // The league's rules for the team: { issues: [], flags: { entry key: 'over-max' | 'over-top' | 'exempt' } }.
@@ -175,12 +175,44 @@
     renderSummary();
     renderRows();
     $('rb-reset').hidden = !state.team;
+    $('rb-clear').hidden = !state.entries.length && !state.removed.length;
     $('rb-model').value = JSON.stringify({
       team: state.team ? state.team.id : null,
-      entries: state.entries.map(function (e) { return e.id != null ? { id: e.id, jersey: e.jersey, sub: e.sub } : { name: e.name, grade: e.grade, jersey: e.jersey, sub: e.sub }; }),
+      entries: state.entries.map(function (e) {
+        var m = e.id != null ? { id: e.id, jersey: e.jersey, sub: e.sub } : { name: e.name, grade: e.grade, pts: e.pts, jersey: e.jersey, sub: e.sub };
+        if (e.goalie) m.goalie = true;
+        return m;
+      }),
       removed: state.removed.map(function (e) { return e.id; }),
     });
+    save();
     renderResults();
+  }
+
+  // The model is kept in this browser tab (sessionStorage) so a reload doesn't lose it, and is gone
+  // when the tab closes. Nothing is stored on the server.
+  var STORE = 'gurha-rb-model';
+  function save() {
+    try {
+      sessionStorage.setItem(STORE, JSON.stringify({ season: D.seasonId, team: state.team ? state.team.id : null, entries: state.entries, removed: state.removed }));
+    } catch (e) { /* storage unavailable: the model lasts until the page is left */ }
+  }
+  function restore() {
+    var saved;
+    try { saved = JSON.parse(sessionStorage.getItem(STORE) || 'null'); } catch (e) { saved = null; }
+    if (!saved || saved.season !== D.seasonId || !Array.isArray(saved.entries)) return false;
+    var asked = Number(new URLSearchParams(location.search).get('team')) || null;
+    if (asked && asked !== saved.team) return false;
+    var ok = function (e) { return e && (e.id != null ? !!PLAYERS[e.id] : (e.pts != null || !!GRADES[e.grade])); };
+    state.team = saved.team ? TEAMS[saved.team] || null : null;
+    state.entries = saved.entries.filter(ok);
+    state.removed = (saved.removed || []).filter(function (e) { return ok(e) && e.id != null; });
+    state.entries.concat(state.removed).forEach(function (e) { e.key = nextKey++; });
+    if (!state.entries.length && !state.removed.length && !state.team) return false;
+    $('rb-team').value = state.team ? String(state.team.id) : '';
+    $('rb-restored').hidden = false;
+    render();
+    return true;
   }
 
   function find(key) {
@@ -260,5 +292,120 @@
     render();
   });
 
-  load(D.start);
+  $('rb-clear').addEventListener('click', function () {
+    $('rb-team').value = '';
+    $('rb-import-result').innerHTML = '';
+    $('rb-restored').hidden = true;
+    load(null);
+    try { history.replaceState(null, '', '/roster-builder'); } catch (e) { /* ignore */ }
+  });
+
+  // ---- Import from CSV (read in the browser; nothing is uploaded) ----
+  var RI = window.RosterImport;
+  var pending = []; // imported rows that need a rating before they can be added
+  function teamByName(name) {
+    var n = RI.norm(name);
+    if (!n) return null;
+    for (var id in TEAMS) if (RI.norm(TEAMS[id].name) === n) return TEAMS[id];
+    return null;
+  }
+  function importRows(read, mode) {
+    // With no team chosen, a file whose rows all name the same team starts from that team (for its cap and rules).
+    var teams = read.rows.map(function (r) { return r.team; }).filter(Boolean);
+    var fileTeam = teams.length === read.rows.length && teams.every(function (t) { return RI.norm(t) === RI.norm(teams[0]); }) ? teamByName(teams[0]) : null;
+    if (mode === 'replace') {
+      if (!state.team && fileTeam) { state.team = fileTeam; $('rb-team').value = String(fileTeam.id); }
+      state.entries = [];
+      state.removed = [];
+    }
+    var match = RI.playerMatcher(D.players);
+    var res = { matched: 0, hypothetical: 0, dupes: [], ambiguous: [], already: 0 };
+    pending = [];
+    read.rows.forEach(function (r) {
+      var m = match(r, state.team ? state.team.id : null);
+      if (m) {
+        if (inModel(m.player.id)) { res.dupes.push(r.display); return; }
+        state.removed = state.removed.filter(function (e) { return e.id !== m.player.id; });
+        var s = state.team ? spotOn(m.player, state.team.id) : null;
+        state.entries.push({ key: nextKey++, id: m.player.id, jersey: r.jersey || (s ? s[1] : ''), sub: r.sub, goalie: r.goalie || undefined, orig: !!s });
+        if (m.others) res.ambiguous.push(r.display + ' → ' + m.player.n);
+        res.matched++;
+      } else if (r.pts != null || r.grade) {
+        state.entries.push({ key: nextKey++, id: null, name: r.display, grade: r.grade ? r.grade.key : null, pts: r.pts != null ? r.pts : undefined, jersey: r.jersey, sub: r.sub, goalie: r.goalie || undefined, orig: false });
+        res.hypothetical++;
+      } else {
+        pending.push(r);
+      }
+    });
+    // In Replace mode, real players on the team who aren't in the file are listed as taken off.
+    if (mode === 'replace' && state.team) {
+      original(state.team.id).forEach(function (o) { if (!inModel(o.id)) state.removed.push(o); });
+    }
+    try { history.replaceState(null, '', state.team ? '/roster-builder?team=' + state.team.id : '/roster-builder'); } catch (e) { /* ignore */ }
+    $('rb-restored').hidden = true;
+    render();
+    renderImport(read, res);
+  }
+  function gradeOptions() {
+    return D.grades.map(function (g) { return '<option value="' + esc(g.key) + '"' + (g.key === 'C2:M' ? ' selected' : '') + '>' + esc(g.label) + ' (' + g.points + ')</option>'; }).join('');
+  }
+  function renderImport(read, res) {
+    var parts = [];
+    parts.push('<p class="alert alert-success">Imported ' + (res.matched + res.hypothetical) + ' player' + (res.matched + res.hypothetical === 1 ? '' : 's') + ': ' +
+      res.matched + ' found in ' + esc(D.season) + (res.hypothetical ? ', ' + res.hypothetical + ' not listed (added as hypothetical players with the rating from the file)' : '') + '.</p>');
+    var notes = [];
+    if (res.ambiguous.length) notes.push('More than one listed player has the same name; picked: ' + res.ambiguous.map(esc).join('; ') + '.');
+    if (res.dupes.length) notes.push('Already in the roster, skipped: ' + res.dupes.map(esc).join(', ') + '.');
+    if (read.skipped.length) notes.push('Skipped rows marked as removed: ' + read.skipped.map(function (x) { return esc(x.name); }).join(', ') + '.');
+    if (state.entries.length > 80) notes.push('Only the first 80 players are included in the CSV download.');
+    if (notes.length) parts.push('<ul class="small">' + notes.map(function (n) { return '<li>' + n + '</li>'; }).join('') + '</ul>');
+    if (pending.length) {
+      parts.push('<div class="rb-pending"><p><strong>' + pending.length + ' player' + (pending.length === 1 ? ' isn\'t' : 's aren\'t') + ' listed</strong> and the file has no rating for them. Pick a rating to add each one as a hypothetical player, or leave them out.</p><ul class="rb-pending-list">' +
+        pending.map(function (r, i) {
+          return '<li><span>' + esc(r.display) + (r.jersey ? ' <span class="muted">#' + esc(r.jersey) + '</span>' : '') + (r.sub ? ' <span class="tag">Sub</span>' : '') + '</span>' +
+            '<span class="rb-pending-actions"><label class="sr-hidden" for="rb-pg-' + i + '">Rating for ' + esc(r.display) + '</label><select id="rb-pg-' + i + '" data-pending-grade="' + i + '">' + gradeOptions() + '</select>' +
+            '<button type="button" class="btn btn-small" data-pending-add="' + i + '">Add</button></span></li>';
+        }).join('') + '</ul><p><button type="button" class="btn btn-small" data-pending-all>Add all with the chosen ratings</button> <button type="button" class="btn btn-small" data-pending-skip>Leave them out</button></p></div>');
+    }
+    $('rb-import-result').innerHTML = parts.join('');
+  }
+  function addPending(i) {
+    var r = pending[i];
+    if (!r) return;
+    var sel = document.querySelector('[data-pending-grade="' + i + '"]');
+    state.entries.push({ key: nextKey++, id: null, name: r.display, grade: sel ? sel.value : 'C2:M', jersey: r.jersey, sub: r.sub, goalie: r.goalie || undefined, orig: false });
+    pending[i] = null;
+    var li = sel && sel.closest('li');
+    if (li) li.parentNode.removeChild(li);
+    if (!pending.some(Boolean)) { var box = document.querySelector('.rb-pending'); if (box) box.parentNode.removeChild(box); }
+  }
+  if (RI) {
+    $('rb-import-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var file = $('rb-file').files && $('rb-file').files[0];
+      var out = $('rb-import-result');
+      if (!file) { out.innerHTML = '<p class="alert alert-error">Choose a CSV file first.</p>'; return; }
+      if (file.size > 1024 * 1024) { out.innerHTML = '<p class="alert alert-error">That file is over 1 MB; a roster CSV should be much smaller.</p>'; return; }
+      var mode = (document.querySelector('input[name="rb-mode"]:checked') || {}).value || 'replace';
+      var reader = new FileReader();
+      reader.onload = function () {
+        var read = RI.readRoster(RI.parseCsv(reader.result), D.grades, D.maxPoints);
+        if (read.error) { out.innerHTML = '<p class="alert alert-error">' + esc(read.error) + '</p>'; return; }
+        importRows(read, mode);
+        $('rb-file').value = '';
+      };
+      reader.onerror = function () { out.innerHTML = '<p class="alert alert-error">The file couldn\'t be read.</p>'; };
+      reader.readAsText(file);
+    });
+    $('rb-import-result').addEventListener('click', function (ev) {
+      var t = ev.target;
+      if (t.hasAttribute('data-pending-add')) { addPending(Number(t.getAttribute('data-pending-add'))); render(); }
+      else if (t.hasAttribute('data-pending-all')) { pending.forEach(function (r, i) { if (r) addPending(i); }); render(); }
+      else if (t.hasAttribute('data-pending-skip')) { pending = []; var box = document.querySelector('.rb-pending'); if (box) box.parentNode.removeChild(box); }
+    });
+  } else {
+    $('rb-import').hidden = true;
+  }
+
+  if (!restore()) load(D.start);
 })();
