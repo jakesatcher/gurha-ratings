@@ -248,3 +248,48 @@ test('roster CSV import: parsing, columns and player matching', () => {
   assert.strictEqual(match({ first: 'Jordan', last: 'Lee' }).player.id, 4, 'middle names');
   assert.strictEqual(match({ first: 'Nobody', last: 'Here' }), null);
 });
+
+test('ratings are cumulative across seasons: each rater once (latest), assigned ratings start fresh', () => {
+  const cats = [{ id: 1, weight: 100 }];
+  let n = 0;
+  const day = (d) => new Date(`2026-${d}T12:00:00Z`);
+  const r = (season_id, rater_id, overall, d) => ({ id: ++n, season_id, rater_id, overall, scoreMap: { 1: { score: overall } }, effective_level: null, created_at: day(d), updated_at: day(d) });
+  const rank = { 10: 0, 20: 1, 30: 2 };
+  const names = { 10: 'Fall', 20: 'Winter', 30: 'Spring' };
+  const ctx = (seasonId, assignments = []) => ({ seasonId, rankOf: (id) => rank[id], nameOf: (id) => names[id], assignments });
+  const fall = [r(10, 1, 5, '09-01'), r(10, 2, 6, '09-02')];
+
+  const f = summarize(fall, cats, {}, ctx(10));
+  assert.deepStrictEqual([f.avgOverall, f.count, f.carried], [5.5, 2, false]);
+  // Winter with no ratings yet: carries Fall's 5.50
+  const w0 = summarize(fall, cats, {}, ctx(20));
+  assert.deepStrictEqual([w0.avgOverall, w0.carried, w0.carriedFrom, w0.rated, w0.seasonCount], [5.5, true, 'Fall', true, 0]);
+  assert.strictEqual(w0.basis, 'carried over from Fall (2 ratings)');
+  // A new rater in Winter adds to the average
+  const w1 = summarize([...fall, r(20, 3, 8, '12-01')], cats, {}, ctx(20));
+  assert.deepStrictEqual([w1.avgOverall, w1.count, w1.carried, w1.fromEarlier], [6.33, 3, false, true]);
+  assert.strictEqual(w1.basis, '3 ratings incl. earlier seasons');
+  // A rater who rated in Fall re-rates in Winter: their new rating replaces the old one
+  const winter = [...fall, r(20, 3, 8, '12-01'), r(20, 1, 8, '12-02')];
+  const w2 = summarize(winter, cats, {}, ctx(20));
+  assert.deepStrictEqual([w2.avgOverall, w2.count, w2.seasonCount], [7.33, 3, 2]);
+  assert.deepStrictEqual(w2.counted.map((x) => x.overall).sort(), [6, 8, 8]);
+  // Fall itself is unchanged by later ratings
+  assert.strictEqual(summarize(winter, cats, {}, ctx(10)).avgOverall, 5.5);
+
+  // An assigned rating is a fresh start counted as one rating; later ratings average in
+  const assigned = [{ season_id: 20, points: 7, at: day('12-05') }];
+  const a0 = summarize(winter, cats, {}, ctx(20, assigned));
+  assert.deepStrictEqual([a0.avgOverall, a0.count, a0.assigned, a0.assignedPoints], [7, 0, true, 7]);
+  const withNew = [...winter, r(20, 4, 9, '12-10')];
+  const a1 = summarize(withNew, cats, {}, ctx(20, assigned));
+  assert.deepStrictEqual([a1.avgOverall, a1.count, a1.basis], [8, 1, 'assigned 7.00 + 1 rating']);
+  // ...and carries into Spring, where a re-rate by the same rater replaces theirs
+  const spring = [...withNew, r(30, 4, 5, '03-01')];
+  spring[spring.length - 1].created_at = new Date('2027-03-01T12:00:00Z');
+  const s1 = summarize(spring, cats, {}, ctx(30, assigned));
+  assert.deepStrictEqual([s1.avgOverall, s1.assigned, s1.fromEarlier], [6, false, true]);
+  // Disqualified and old-scale ratings never count
+  const dq = summarize([...fall, { ...r(20, 5, 20, '12-03'), disqualified: true }, { ...r(20, 6, 20, '12-04'), legacy: true }], cats, {}, ctx(20));
+  assert.deepStrictEqual([dq.avgOverall, dq.disqualifiedCount, dq.legacyCount], [5.5, 1, 1]);
+});

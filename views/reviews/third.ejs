@@ -10,7 +10,7 @@
     <div class="review-row">
       <div>
         <a href="/players/<%= p.id %>"><strong><%= p.last_name %>, <%= p.first_name %></strong></a>
-        <span class="small muted"><%= p.team || 'No team' %><%= p.jersey_number ? ` #${p.jersey_number}` : '' %> · <%= s.count %> ratings · levels differ by <%= s.levelSpread %> · avg <%= fmt(s.avgOverall) %></span>
+        <span class="small muted"><%= p.team || 'No team' %><%= p.jersey_number ? ` #${p.jersey_number}` : '' %> · <%= s.count %> counted rating<%= s.count === 1 ? '' : 's' %><%= s.fromEarlier ? ' (incl. earlier seasons)' : '' %> · levels differ by <%= s.levelSpread %> · avg <%= fmt(s.avgOverall) %></span>
         <%- include('../partials/level', { level: s.level }) %>
       </div>
       <form method="post" action="/reviews/players/<%= p.id %>/third-review" class="inline-form review-close">

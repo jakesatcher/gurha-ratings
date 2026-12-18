@@ -321,15 +321,17 @@ router.get('/players/:id', requireAuth, async (req, res) => {
   }
   const entry = req.season ? await roster.seasonPlayer(req.season.id, playerId) : null;
   const player = entry || base;
-  const { ratings, categories } = req.season
-    ? await R.loadRatings({ playerIds: [playerId], seasonId: req.season.id })
-    : { ratings: [], categories: await R.getCategories() };
-  if (entry) await R.fillCarried([entry], req.season.id);
-  const summary = R.summarize(ratings, categories, player);
+  // Ratings are cumulative: this season's ratings plus earlier seasons' (each rater once, latest rating).
+  const { summary, categories, ratings, earlier } = req.season
+    ? await R.seasonSummary(player, req.season.id)
+    : { summary: R.summarize([], await R.getCategories(), player), categories: await R.getCategories(), ratings: [], earlier: [] };
   const myRating = ratings.find((r) => r.rater_id === req.user.id) || null;
   const showNames = canSeeRaterNames(req.user);
-  ratings.forEach((r, i) => {
-    r.display_name = showNames || r.rater_id === req.user.id ? r.rater_name : `Rater ${i + 1}`;
+  // Raters are numbered the same way in both lists.
+  const raterNo = new Map();
+  [...earlier, ...ratings].forEach((r) => {
+    if (!raterNo.has(r.rater_id)) raterNo.set(r.rater_id, raterNo.size + 1);
+    r.display_name = showNames || r.rater_id === req.user.id ? r.rater_name : `Rater ${raterNo.get(r.rater_id)}`;
   });
   const history = await R.playerHistory(playerId);
   res.render('players/show', {
@@ -358,6 +360,7 @@ router.get('/players/:id', requireAuth, async (req, res) => {
     player,
     onRoster: Boolean(entry),
     ratings,
+    earlier,
     categories,
     summary,
     myRating,

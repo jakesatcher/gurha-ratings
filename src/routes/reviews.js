@@ -45,25 +45,28 @@ async function ratingContexts(items, user, fallbackSeasonId) {
     const entries = new Map(
       (await roster.searchRoster(sid, { includeInactive: true })).filter((p) => idSet.has(p.id)).map((p) => [p.id, p])
     );
-    const { ratings, categories } = await R.loadRatings({ playerIds: ids, seasonId: sid });
+    const data = await R.cumulativeData(ids);
     const season = await db.one('SELECT id, name FROM seasons WHERE id = $1', [sid]);
     const assigners = new Map(
       (await db.many('SELECT id, name FROM users WHERE id = ANY($1::int[])', [[...entries.values()].map((e) => e.points_override_by).filter(Boolean)])).map((u) => [u.id, u.name])
     );
     for (const pid of ids) {
       const entry = entries.get(pid) || null;
-      const mine = ratings.filter((r) => r.player_id === pid);
-      mine.forEach((r, i) => {
+      // Ratings are cumulative: list the ratings that count (this season and earlier, each rater once).
+      const summary = R.summarize(data.ratingsOf.get(pid) || [], data.categories, { ...(entry || {}), id: pid }, {
+        seasonId: sid, rankOf: data.rankOf, nameOf: data.nameOf, assignments: data.assignmentsOf.get(pid) || [],
+      });
+      const shown = [...summary.counted, ...(data.ratingsOf.get(pid) || []).filter((r) => r.season_id === sid && (r.disqualified || r.legacy))];
+      shown.forEach((r, i) => {
         r.display_name = showNames || r.rater_id === user.id ? r.rater_name : `Rater ${i + 1}`;
         const main = r.scores.find((x) => x.category_active);
         r.grade = main && main.gradeInfo ? main.gradeInfo : null;
       });
-      if (entry) await R.fillCarried([entry], sid);
       out.set(`${sid}:${pid}`, {
         season,
         entry,
-        ratings: mine,
-        summary: R.summarize(mine, categories, entry || {}),
+        ratings: shown,
+        summary,
         assignedByName: entry && entry.points_override_by ? assigners.get(entry.points_override_by) || null : null,
       });
     }
@@ -119,9 +122,7 @@ async function assignFromReview(req, res, kind) {
     return go();
   }
   const note = String(req.body.note || '').trim().slice(0, 1000) || null;
-  const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId });
-  await R.fillCarried([entry], seasonId);
-  const before = R.summarize(ratings, categories, entry);
+  const { summary: before } = await R.seasonSummary(entry, seasonId);
   const previous = before.avgOverall;
   const resolve = req.body.resolve === 'on';
   const what = kind === 'appeal' ? 'appeal' : 'rating request';
@@ -298,8 +299,7 @@ router.post('/reviews/players/:id/third-review', async (req, res) => {
     req.flash('success', 'Third review reopened.');
     return res.redirect(backTo(req, entry));
   }
-  const { ratings, categories } = await R.loadRatings({ playerIds: [entry.id], seasonId: req.season.id });
-  const summary = R.summarize(ratings, categories, { ...entry, review_signature: null });
+  const { summary } = await R.seasonSummary({ ...entry, review_signature: null }, req.season.id);
   if (!summary.needsReview) {
     req.flash('info', `${entry.first_name} ${entry.last_name} isn't flagged for a third review.`);
     return res.redirect(`/players/${entry.id}`);

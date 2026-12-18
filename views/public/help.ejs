@@ -22,7 +22,7 @@
     <li><strong>Sign up</strong> on the <a href="/register">Sign up</a> page as a <em>Player</em>. We email you a link; click it within 48 hours to confirm your address and you're signed in. No approval is needed.</li>
     <li><strong>Sign in</strong> with your email and password. Player accounts don't need a second sign-in code. Forgot your password? Use <a href="/forgot">Reset password</a> on the sign-in page.</li>
     <li><strong>My account</strong> (in the menu) is where you change your password.</li>
-    <li><strong>Seasons:</strong> the season picker under the menu switches the whole site to an earlier season. The current season is shown by default. Ratings carry over from season to season: returning players keep their final rating from last season (shown as <em>Carried over</em>) until they're re-rated, which happens on request. Older seasons are archived: they're read-only, and their ratings still show on each player's season history.</li>
+    <li><strong>Seasons:</strong> the season picker under the menu switches the whole site to an earlier season. The current season is shown by default. Ratings carry over from season to season and add up: a returning player's rating counts every rating from earlier seasons, and new ratings adjust it. Until they're rated in the new season it's shown as <em>carried over</em>. Players are re-rated on request. Older seasons are archived: they're read-only, and their ratings still show on each player's season history.</li>
     <li>A player account is <strong>read-only</strong>: you can see ratings, teams and reports, and send appeals, requests and suggestions, but you can't change a rating or a roster.</li>
   </ul>
 </section>
@@ -39,7 +39,7 @@
 <section class="card how" id="read">
   <h2>Reading a player page</h2>
   <ul>
-    <li><strong>Final rating</strong> is the average of every rater's points this season, on a 0–<%= levels.MAX_POINTS %> scale. <strong>Level</strong> (BEG, D2, D1, C2, C1/B2, B1/A2, A) comes from that average. <a href="/how-it-works#points">How points become a level</a>.</li>
+    <li><strong>Final rating</strong> is the average of every rater's points, on a 0–<%= levels.MAX_POINTS %> scale. It adds up across seasons: each rater counts once, with their latest rating, so a rater who rates the player again replaces their earlier rating, and a new rater adds to the average. <strong>Level</strong> (BEG, D2, D1, C2, C1/B2, B1/A2, A) comes from that average. <a href="/how-it-works#points">How points become a level</a>.</li>
     <li><strong>Submitted ratings</strong> lists each rating. Raters are shown as "Rater 1", "Rater 2" and so on. A <em>suggested</em> tag means a player's suggestion was approved by the committee.</li>
     <li>A <em>disqualified</em> rating was set aside by an admin and doesn't count toward the average.</li>
     <li><strong>3rd review:</strong> when two raters disagree by a lot, the player is flagged for a third rating before the level settles.</li>
@@ -55,7 +55,7 @@
     <li>Enter your name and email (filled in for you when you're signed in), say whether you're the player, a captain, a teammate and so on, and choose the rating you think is right.</li>
     <li>Explain why the current rating is inaccurate (at least 20 characters). Specifics from games help most.</li>
     <li><em>Optional:</em> tick <strong>Ask the committee to watch my next game</strong> and give the date and time of the next game, so a rater can reevaluate in person.</li>
-    <li>Click <strong>Send appeal</strong>. The committee reviews every appeal against all of the player's current ratings and may assign a new rating, which then replaces the average. They may also reply to your email.</li>
+    <li>Click <strong>Send appeal</strong>. The committee reviews every appeal against all of the player's current ratings and may assign a new rating. That's a fresh start: it replaces the earlier ratings and counts as one rating, and any ratings submitted after it average in. They may also reply to your email.</li>
   </ol>
 </section>
 

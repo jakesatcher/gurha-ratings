@@ -187,51 +187,121 @@ async function loadRatings({ playerIds, ratingId, seasonId } = {}) {
   return { ratings, categories };
 }
 
-// Aggregates a player's ratings into averages, level and review flag.
-function summarize(allRatings, categories, player = {}) {
-  const ratings = allRatings.filter((r) => !r.legacy && !r.disqualified);
-  const legacyCount = allRatings.filter((r) => r.legacy).length;
-  const disqualifiedCount = allRatings.filter((r) => r.disqualified && !r.legacy).length;
-  const count = ratings.length;
+// Aggregates a player's ratings into their rating, level and review flag.
+//
+// Ratings are cumulative across seasons: a player's rating in a season counts every rating from that
+// season and every earlier one, with each rater counted once (a rater's latest rating replaces their
+// earlier one). A rating assigned while deciding an appeal or rating request is a fresh start: it
+// replaces every rating before it and counts as one rating, and ratings submitted after it average in.
+// Ratings from later seasons never change an earlier season's rating.
+//
+//   allRatings: the player's ratings (any seasons; legacy and disqualified ones are reported, not counted)
+//   player:     the season entry (level_override, review_signature, carried_points/carried_from_name as a
+//               fallback, and points_override/points_override_at when ctx.assignments isn't given)
+//   ctx:        { seasonId, rankOf(seasonId) -> order (undefined = unknown), nameOf(seasonId),
+//                 assignments: [{ season_id, points, at }] }. Without ctx everything is one season.
+function summarize(allRatings, categories, player = {}, ctx = {}) {
+  const seasonId = ctx.seasonId === undefined ? null : ctx.seasonId;
+  const rankOf = ctx.rankOf || (() => 0);
+  const nameOf = ctx.nameOf || (() => null);
+  const myRank = seasonId === null ? 0 : rankOf(seasonId);
+  const inScope = (sid) => {
+    const r = rankOf(sid);
+    return r !== undefined && r <= myRank;
+  };
+  const isThisSeason = (sid) => seasonId === null || sid === seasonId;
+  const own = allRatings.filter((r) => isThisSeason(r.season_id));
+  const legacyCount = own.filter((r) => r.legacy).length;
+  const disqualifiedCount = own.filter((r) => r.disqualified && !r.legacy).length;
+  const usable = allRatings.filter((r) => !r.legacy && !r.disqualified && inScope(r.season_id));
+  const seasonCount = usable.filter((r) => isThisSeason(r.season_id)).length;
+
+  const assignments = (ctx.assignments
+    || (player.points_override === null || player.points_override === undefined ? [] : [{ season_id: seasonId, points: Number(player.points_override), at: player.points_override_at }])
+  ).filter((a) => a && a.points !== null && a.points !== undefined && inScope(a.season_id));
+  // Oldest first. An assignment with no time counts as the end of its season.
+  const time = (d) => (d ? new Date(d).getTime() : Infinity);
+  const events = [
+    ...usable.map((r) => ({ rank: rankOf(r.season_id), at: time(r.created_at), r })),
+    ...assignments.map((a) => ({ rank: rankOf(a.season_id), at: time(a.at), a })),
+  ].sort((x, y) => x.rank - y.rank || x.at - y.at || (x.a ? 1 : 0) - (y.a ? 1 : 0));
+  const latest = new Map();
+  let baseline = null;
+  for (const e of events) {
+    if (e.a) {
+      latest.clear();
+      baseline = { points: Number(e.a.points), season_id: e.a.season_id, at: e.a.at || null };
+    } else {
+      // Each rater counts once (their latest rating); a rating with no rater counts on its own.
+      latest.set(e.r.rater_id !== null && e.r.rater_id !== undefined ? `u${e.r.rater_id}` : e.r, e.r);
+    }
+  }
+  const counted = [...latest.values()];
+  const count = counted.length;
+
   const categoryAverages = {};
   for (const cat of categories) {
-    const vals = ratings.map((r) => r.scoreMap[cat.id]).filter(Boolean).map((s) => s.score);
+    const vals = counted.map((r) => r.scoreMap[cat.id]).filter(Boolean).map((x) => x.score);
     categoryAverages[cat.id] = vals.length ? roundHalfUp(vals.reduce((a, b) => a + b, 0) / vals.length, 2) : null;
   }
-  const overalls = ratings.map((r) => r.overall).filter((v) => v !== null);
-  const ratersAverage = overalls.length ? roundHalfUp(overalls.reduce((a, b) => a + b, 0) / overalls.length, 2) : null;
-  // Points a reviewer assigned (deciding an appeal or rating request) replace the raters' average.
-  const assignedPoints = player.points_override === null || player.points_override === undefined ? null : Number(player.points_override);
-  const assigned = assignedPoints !== null;
-  // A returning player's final rating from an earlier season stands until this season has a rating.
-  const carriedPoints = player.carried_points === null || player.carried_points === undefined ? null : Number(player.carried_points);
-  const carried = !assigned && ratersAverage === null && carriedPoints !== null;
-  const avgOverall = assigned ? assignedPoints : ratersAverage !== null ? ratersAverage : carried ? carriedPoints : null;
+  const values = counted.map((r) => r.overall).filter((v) => v !== null);
+  if (baseline) values.push(baseline.points);
+  let avgOverall = values.length ? roundHalfUp(values.reduce((a, b) => a + b, 0) / values.length, 2) : null;
 
-  const finalIdx = ratings.map((r) => levelIndex(r.effective_level)).filter((v) => v !== null);
+  // Which seasons the rating comes from.
+  const sources = new Set(counted.map((r) => r.season_id));
+  if (baseline) sources.add(baseline.season_id);
+  const latestSource = [...sources].sort((a, b) => (rankOf(b) || 0) - (rankOf(a) || 0))[0];
+  let carried = avgOverall !== null && seasonId !== null && !sources.has(seasonId);
+  let carriedFrom = carried ? nameOf(latestSource) : null;
+  // A rating recorded when the roster was brought in, used only when there's nothing to count.
+  const storedCarry = player.carried_points === null || player.carried_points === undefined ? null : Number(player.carried_points);
+  if (avgOverall === null && storedCarry !== null) {
+    avgOverall = storedCarry;
+    carried = true;
+    carriedFrom = player.carried_from_name || null;
+  }
+  const fromEarlier = [...sources].some((sid) => !isThisSeason(sid));
+
+  const assigned = Boolean(baseline) && isThisSeason(baseline.season_id);
+  const assignedPoints = assigned ? baseline.points : null;
+  const fmt = (v) => Number(v).toFixed(2);
+  const parts = [];
+  if (baseline) parts.push(`assigned ${fmt(baseline.points)}`);
+  if (count) parts.push(`${count} rating${count === 1 ? '' : 's'}`);
+  const basis = avgOverall === null
+    ? null
+    : carried
+      ? `carried over${carriedFrom ? ` from ${carriedFrom}` : ''}${parts.length ? ` (${parts.join(' + ')})` : ''}`
+      : `${parts.join(' + ')}${fromEarlier ? ' incl. earlier seasons' : ''}`;
+
+  const finalIdx = counted.map((r) => levelIndex(r.effective_level)).filter((v) => v !== null);
   const levelSpread = finalIdx.length > 1 ? Math.max(...finalIdx) - Math.min(...finalIdx) : 0;
-
-  const calculatedLevel = levelForScore(ratersAverage);
   // Fingerprint of the counted ratings. A closed third review stays closed only while this matches.
-  const reviewSignature = ratings.map((r) => `${r.id}:${new Date(r.updated_at).getTime()}`).sort().join(',');
+  const reviewSignature = counted.map((r) => `${r.id}:${new Date(r.updated_at).getTime()}`).sort().join(',');
   const flagged = levelSpread >= REVIEW_FLAG_GAP;
   const reviewClosed = flagged && Boolean(player.review_signature) && player.review_signature === reviewSignature;
   return {
-    count,
+    count, // raters counted in the rating (each once, latest rating), this season and earlier
+    seasonCount, // ratings submitted this season
     legacyCount,
     disqualifiedCount,
     categoryAverages,
-    avgOverall, // the player's points: assigned points, else the raters' average, else a carried-over rating
-    ratersAverage,
-    assigned,
+    avgOverall, // the player's points: the cumulative average (with any assigned rating as one rating)
+    ratersAverage: avgOverall,
+    counted, // the ratings counted, newest season last
+    baseline, // the assigned rating everything since builds on, if any: { points, season_id, at }
+    assigned, // this season's assigned rating is the starting point
     assignedPoints,
-    carried, // true while the points come from an earlier season
-    carriedPoints,
-    carriedFrom: carried ? player.carried_from_name || null : null,
-    calculatedLevel, // from the raters' average
+    fromEarlier, // includes ratings (or an assigned rating) from earlier seasons
+    carried, // nothing from this season yet: the rating comes from earlier seasons
+    carriedPoints: carried ? avgOverall : null,
+    carriedFrom,
+    basis, // e.g. "3 ratings incl. earlier seasons", "assigned 7.00 + 1 rating", "carried over from Fall"
+    calculatedLevel: levelForScore(avgOverall),
     level: player.level_override || levelForScore(avgOverall),
     overridden: Boolean(player.level_override),
-    rated: count > 0 || assigned || carried || Boolean(player.level_override),
+    rated: avgOverall !== null || Boolean(player.level_override),
     levelSpread,
     needsReview: flagged && !reviewClosed,
     reviewClosed,
@@ -239,64 +309,65 @@ function summarize(allRatings, categories, player = {}) {
   };
 }
 
-// Ratings carry over from season to season: a player with no carried rating recorded for this season
-// gets their latest final rating from an earlier season (assigned, raters' average or carried there),
-// set on the row as carried_points / carried_from_name. It only counts while the player has no rating
-// (or assigned rating) of their own this season. Mutates and returns the rows.
-async function fillCarried(players, seasonId) {
-  const need = players.filter((p) => p && (p.carried_points === null || p.carried_points === undefined));
-  if (!need.length || !seasonId) return players;
-  const earlier = await db.many(
-    `SELECT s.id, s.name FROM seasons s, seasons cur
-      WHERE cur.id = $1 AND (coalesce(s.start_date, s.created_at::date), s.id) < (coalesce(cur.start_date, cur.created_at::date), cur.id)
-      ORDER BY coalesce(s.start_date, s.created_at::date) DESC, s.id DESC`,
-    [seasonId]
-  );
-  if (!earlier.length) return players;
-  const ids = [...new Set(need.map((p) => p.id))];
-  const seasonIds = earlier.map((s) => s.id);
-  const entries = await db.many(
-    `SELECT player_id, season_id, points_override, carried_points, level_override FROM season_players
-      WHERE player_id = ANY($1::int[]) AND season_id = ANY($2::int[])`,
-    [ids, seasonIds]
-  );
-  const { ratings, categories } = await loadRatings({ playerIds: ids });
-  const entryOf = new Map(entries.map((e) => [`${e.season_id}:${e.player_id}`, e]));
-  const ratingsOf = new Map();
-  for (const r of ratings) {
-    const k = `${r.season_id}:${r.player_id}`;
-    if (!ratingsOf.has(k)) ratingsOf.set(k, []);
-    ratingsOf.get(k).push(r);
-  }
-  const found = new Map();
-  for (const pid of ids) {
-    for (const s of earlier) {
-      const k = `${s.id}:${pid}`;
-      if (!entryOf.has(k) && !ratingsOf.has(k)) continue;
-      const pts = summarize(ratingsOf.get(k) || [], categories, entryOf.get(k) || {}).avgOverall;
-      if (pts !== null && pts !== undefined) { found.set(pid, { pts, name: s.name }); break; }
-    }
-  }
-  for (const p of need) {
-    const f = found.get(p.id);
-    if (f) { p.carried_points = f.pts; p.carried_from_name = f.name; }
-  }
-  return players;
+// Season order (by start date, then creation) and names, for cumulative ratings.
+async function seasonOrder() {
+  const rows = await db.many('SELECT id, name FROM seasons ORDER BY coalesce(start_date, created_at::date), id');
+  const rank = new Map(rows.map((r, i) => [r.id, i]));
+  const name = new Map(rows.map((r) => [r.id, r.name]));
+  return { rankOf: (id) => rank.get(id), nameOf: (id) => name.get(id) || null };
 }
 
-// players: roster rows for one season (level_override comes from the season entry).
+// Everything needed for cumulative ratings of these players: all their ratings (every season) and
+// every assigned rating.
+async function cumulativeData(playerIds) {
+  const ids = [...new Set(playerIds)].filter(Boolean);
+  const [{ ratings, categories }, assigned, order] = await Promise.all([
+    ids.length ? loadRatings({ playerIds: ids }) : { ratings: [], categories: await getCategories() },
+    ids.length
+      ? db.many(
+          `SELECT player_id, season_id, points_override AS points, points_override_at AS at FROM season_players
+            WHERE player_id = ANY($1::int[]) AND points_override IS NOT NULL`,
+          [ids]
+        )
+      : [],
+    seasonOrder(),
+  ]);
+  const ratingsOf = new Map(ids.map((id) => [id, []]));
+  for (const r of ratings) ratingsOf.get(r.player_id).push(r);
+  const assignmentsOf = new Map(ids.map((id) => [id, []]));
+  for (const a of assigned) assignmentsOf.get(a.player_id).push({ ...a, points: Number(a.points) });
+  return { ratingsOf, assignmentsOf, categories, ...order };
+}
+
+const summaryFrom = (data, player, seasonId) =>
+  summarize(data.ratingsOf.get(player.id) || [], data.categories, player, {
+    seasonId, rankOf: data.rankOf, nameOf: data.nameOf, assignments: data.assignmentsOf.get(player.id) || [],
+  });
+
+// players: roster rows for one season (level_override, review_signature and any recorded carried
+// rating come from the season entry). Returns Map(player id -> summary).
 async function summariesForPlayers(players, seasonId) {
   if (!players.length) return new Map();
-  await fillCarried(players, seasonId);
-  const { ratings, categories } = await loadRatings({ playerIds: players.map((p) => p.id), seasonId });
-  const grouped = new Map(players.map((p) => [p.id, []]));
-  for (const r of ratings) grouped.get(r.player_id).push(r);
-  const out = new Map();
-  for (const p of players) out.set(p.id, summarize(grouped.get(p.id), categories, p));
-  return out;
+  const data = await cumulativeData(players.map((p) => p.id));
+  return new Map(players.map((p) => [p.id, summaryFrom(data, p, seasonId)]));
 }
 
-// One summary per season the player was rostered or rated in, newest first.
+// One player in one season: the summary, that season's ratings (for listing) and the ratings from
+// earlier seasons that still count.
+async function seasonSummary(player, seasonId) {
+  const data = await cumulativeData([player.id]);
+  const summary = summaryFrom(data, player, seasonId);
+  const all = data.ratingsOf.get(player.id) || [];
+  return {
+    summary,
+    categories: data.categories,
+    ratings: all.filter((r) => r.season_id === seasonId),
+    earlier: summary.counted.filter((r) => r.season_id !== seasonId),
+  };
+}
+
+// One summary per season the player was rostered or rated in, newest first. Each season's rating is
+// cumulative up to that season.
 async function playerHistory(playerId) {
   const entries = await db.many(
     `SELECT s.id AS season_id, s.name AS season_name, s.start_date, s.archived_at, sp.level_override, sp.points_override, sp.review_signature,
@@ -311,19 +382,9 @@ async function playerHistory(playerId) {
       ORDER BY coalesce(s.start_date, s.created_at::date) DESC, s.id DESC`,
     [playerId]
   );
-  const { ratings, categories } = await loadRatings({ playerIds: [playerId] });
-  // Oldest first, so a season with no rating of its own carries the latest earlier one.
-  let last = null;
-  const seasons = entries.slice().reverse().map((e) => {
-    if ((e.carried_points === null || e.carried_points === undefined) && last) {
-      e.carried_points = last.pts;
-      e.carried_from_name = last.name;
-    }
-    const summary = summarize(ratings.filter((r) => r.season_id === e.season_id), categories, e);
-    if (summary.avgOverall !== null) last = { pts: summary.avgOverall, name: e.season_name };
-    return { ...e, summary };
-  });
-  return { categories, seasons: seasons.reverse() };
+  const data = await cumulativeData([playerId]);
+  const seasons = entries.map((e) => ({ ...e, summary: summaryFrom(data, { ...e, id: playerId }, e.season_id) }));
+  return { categories: data.categories, seasons };
 }
 
 module.exports = {
@@ -339,5 +400,7 @@ module.exports = {
   loadRatings,
   summarize,
   summariesForPlayers,
-  fillCarried,
+  seasonSummary,
+  cumulativeData,
+  seasonOrder,
 };

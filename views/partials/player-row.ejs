@@ -20,7 +20,7 @@
         <span class="player-meta"><%= posNames[pos] %></span>
       <% } %>
       <% if (p.added_note) { %><span class="player-meta player-note">“<%= p.added_note %>”</span><% } %>
-      <span class="player-meta"><%= s.assigned ? 'Assigned ' + fmt(s.avgOverall) + (s.count ? ' · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : '') : s.count ? fmt(s.avgOverall) + ' avg · ' + s.count + ' rating' + (s.count === 1 ? '' : 's') : s.carried ? 'Carried over ' + fmt(s.avgOverall) + (s.carriedFrom ? ' from ' + s.carriedFrom : '') : 'No ratings yet' %></span>
+      <span class="player-meta"><%= s.avgOverall !== null ? fmt(s.avgOverall) + ' · ' + s.basis : 'No ratings yet' %></span>
     </span>
     <span class="player-score"><%- include('level', { level: s.level }) %></span>
   </a>

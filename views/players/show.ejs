@@ -20,7 +20,7 @@
   <div class="hero-level">
     <%- include('../partials/level', { level: summary.level, big: true }) %>
     <div class="small muted">
-      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.assigned) { %>Assigned <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.count) { %>Avg score <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><% } else if (summary.carried) { %>Carried over <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><%= summary.carriedFrom ? ` from ${summary.carriedFrom}` : '' %><% } else { %>No ratings yet<% } %>
+      <% if (summary.overridden) { %>Admin-set level<% } else if (summary.avgOverall !== null) { %>Rating <strong><%= fmt(summary.avgOverall) %></strong> / <%= levels.MAX_POINTS %><br><%= summary.basis %><% } else { %>No ratings yet<% } %>
     </div>
   </div>
 </section>
@@ -95,11 +95,12 @@
 </div>
 
 <section class="card">
-  <h2><%= season ? season.name : '' %> ratings <span class="muted small">(<%= summary.count %> rating<%= summary.count === 1 ? '' : 's' %>)</span></h2>
+  <h2>Rating<%= season ? ` · ${season.name}` : '' %> <span class="muted small">(<%= summary.basis || 'no ratings yet' %>)</span></h2>
+  <p class="small muted">Ratings add up across seasons: each rater counts once, with their latest rating, and new ratings adjust the average. <%= summary.seasonCount %> rating<%= summary.seasonCount === 1 ? ' was' : 's were' %> submitted in <%= season ? season.name : 'this season' %><%= earlier.length ? `; ${earlier.length} from earlier seasons still count` : '' %>.</p>
   <% if (summary.disqualifiedCount) { %><p class="small muted"><%= summary.disqualifiedCount %> rating<%= summary.disqualifiedCount === 1 ? ' was' : 's were' %> disqualified by an admin and <%= summary.disqualifiedCount === 1 ? "isn't" : "aren't" %> counted.</p><% } %>
   <% if (summary.legacyCount) { %><p class="small muted"><%= summary.legacyCount %> older rating<%= summary.legacyCount === 1 ? ' uses' : 's use' %> the previous 0–11 scale and <%= summary.legacyCount === 1 ? "isn't" : "aren't" %> counted.<% if (isAdmin) { %> Edit to re-score on the new scale, or delete.<% } %></p><% } %>
   <% if (!summary.count) { %>
-    <p class="muted"><%= summary.carried ? 'No new ratings this season. The carried-over rating above is used until the player is re-rated.' : 'No ratings submitted yet.' %></p>
+    <p class="muted"><%= summary.assigned ? 'No ratings since the assigned rating below.' : summary.carried ? '' : 'No ratings submitted yet.' %></p>
   <% } else { %>
     <% if (categories.length > 1) { %><div class="bars">
       <% categories.forEach(function (c) { const v = summary.categoryAverages[c.id]; %>
@@ -112,7 +113,7 @@
     </div>
     <% } %>
     <dl class="dl dl-inline">
-      <dt><%= categories.length > 1 ? 'Weighted overall' : 'Average rating' %></dt><dd><strong><%= fmt(summary.ratersAverage) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: summary.calculatedLevel }) %><% if (summary.assigned) { %> <span class="muted small">(replaced by the assigned rating below)</span><% } %></dd>
+      <dt><%= categories.length > 1 ? 'Weighted overall' : 'Average rating' %></dt><dd><strong><%= fmt(summary.ratersAverage) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: summary.calculatedLevel }) %><% if (summary.baseline) { %> <span class="muted small">(includes the assigned rating <%= fmt(summary.baseline.points) %> as one rating)</span><% } %></dd>
       <% if (summary.overridden) { %>
         <dt>Admin final level</dt><dd><%- include('../partials/level', { level: player.level_override }) %> <span class="muted small"><%= player.level_override_note || '' %></span></dd>
       <% } %>
@@ -121,16 +122,16 @@
   <% if (summary.carried) { %>
     <div class="assigned-box">
       <p><strong>Carried over: <%= fmt(summary.carriedPoints) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: levels.levelForScore(summary.carriedPoints) }) %></p>
-      <p class="small muted">Their final rating<%= summary.carriedFrom ? ` from ${summary.carriedFrom}` : ' from last season' %>, used as the starting rating this season (level, team score and exports). The first new rating this season replaces it.</p>
+      <p class="small muted">No ratings yet this season, so their rating<%= summary.carriedFrom ? ` through ${summary.carriedFrom}` : ' from earlier seasons' %> is used (level, team score and exports). New ratings this season average in with it; a rater who rated before is counted once, with their new rating.</p>
     </div>
   <% } %>
   <% if (summary.assigned) { %>
     <div class="assigned-box">
       <p><strong>Assigned rating: <%= fmt(summary.assignedPoints) %></strong> / <%= levels.MAX_POINTS %> → <%- include('../partials/level', { level: levels.levelForScore(summary.assignedPoints) }) %></p>
-      <p class="small muted">Set<%= locals.assignedByName ? ` by ${assignedByName}` : '' %><%= player.points_override_at ? ` on ${fmtDate(player.points_override_at)}` : '' %> when deciding an appeal or rating request. It replaces the raters' average for this season (level, team score and exports).</p>
+      <p class="small muted">Set<%= locals.assignedByName ? ` by ${assignedByName}` : '' %><%= player.points_override_at ? ` on ${fmtDate(player.points_override_at)}` : '' %> when deciding an appeal or rating request. It's a fresh start: ratings from before it no longer count, it counts as one rating, and ratings submitted after it average in with it.</p>
       <% if (player.points_override_note) { %><p class="pre small"><%= player.points_override_note %></p><% } %>
       <% if (currentUser.canRate || isAdmin) { %>
-        <form method="post" action="/reviews/players/<%= player.id %>/assigned" class="inline" data-confirm="Clear the assigned rating? The player goes back to the raters' average.">
+        <form method="post" action="/reviews/players/<%= player.id %>/assigned" class="inline" data-confirm="Clear the assigned rating? The player's rating goes back to the average of the raters' ratings.">
           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
           <input type="hidden" name="action" value="clear">
           <button class="btn btn-small" type="submit">Clear assigned rating</button>
@@ -178,11 +179,27 @@
     </tbody>
   </table>
   </div>
-  <p class="small muted">Change compares the average score with the player's previous rated season.</p>
+  <p class="small muted">Each season's rating counts every rating up to that season (each rater once, latest rating). Change compares it with the previous season.</p>
 </section>
 <% } %>
 
 <section>
+  <% if (earlier.length) { %>
+  <div class="card">
+    <h3>Still counted from earlier seasons</h3>
+    <div class="table-wrap">
+    <table class="table compact">
+      <thead><tr><th>Rater</th><th>Season</th><th class="hide-sm">Date</th><th class="num">Points</th><th>Level</th></tr></thead>
+      <tbody>
+        <% earlier.forEach(function (r) { %>
+          <tr><td><%= r.display_name %><%= r.rater_id === currentUser.id ? ' (you)' : '' %></td><td><%= r.season_name %></td><td class="hide-sm"><%= fmtDate(r.created_at) %></td><td class="num"><%= fmt(r.overall) %></td><td><%- include('../partials/level', { level: r.calculated_level }) %></td></tr>
+        <% }) %>
+      </tbody>
+    </table>
+    </div>
+    <p class="small muted">A rater who rates again replaces their earlier rating.</p>
+  </div>
+  <% } %>
   <h2>Submitted ratings <span class="muted small">· <%= season ? season.name : '' %></span></h2>
   <% if (!ratings.length) { %><p class="muted">None yet.</p><% } %>
   <% ratings.forEach(function (r) { %>

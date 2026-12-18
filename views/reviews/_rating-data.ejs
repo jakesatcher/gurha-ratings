@@ -8,13 +8,12 @@
       <div class="rd-label">Rating now</div>
       <div class="rd-value"><%= s.rated && s.avgOverall !== null ? fmt(s.avgOverall) : '—' %> <span class="muted small">/ <%= levels.MAX_POINTS %></span></div>
       <%- include('../partials/level', { level: s.rated ? s.level : null }) %>
-      <div class="small muted"><%= s.overridden ? 'Level set by an admin' : s.assigned ? 'Assigned by a reviewer' : s.count ? "Raters' average" : s.carried ? 'Carried over from ' + (s.carriedFrom || 'last season') : 'Not rated yet' %></div>
+      <div class="small muted"><%= s.overridden ? 'Level set by an admin' : s.basis ? s.basis.charAt(0).toUpperCase() + s.basis.slice(1) : 'Not rated yet' %></div>
     </div>
     <div class="rd-figure">
-      <div class="rd-label">Raters' average</div>
-      <div class="rd-value"><%= fmt(s.ratersAverage) %></div>
-      <%- include('../partials/level', { level: s.calculatedLevel }) %>
-      <div class="small muted"><%= s.count %> counted rating<%= s.count === 1 ? '' : 's' %><%= s.disqualifiedCount ? ` · ${s.disqualifiedCount} disqualified` : '' %><%= s.legacyCount ? ` · ${s.legacyCount} old scale` : '' %></div>
+      <div class="rd-label">Counted</div>
+      <div class="rd-value"><%= s.count %><%= s.baseline ? ' + 1' : '' %></div>
+      <div class="small muted">rating<%= s.count === 1 ? '' : 's' %><%= s.baseline ? ` + assigned ${fmt(s.baseline.points)}` : '' %><%= s.fromEarlier ? ', incl. earlier seasons' : '' %><%= s.disqualifiedCount ? ` · ${s.disqualifiedCount} disqualified` : '' %><%= s.legacyCount ? ` · ${s.legacyCount} old scale` : '' %></div>
     </div>
     <div class="rd-figure">
       <div class="rd-label">Spread</div>
@@ -38,7 +37,7 @@
   <% if (ctx.ratings.length) { %>
     <div class="table-wrap">
       <table class="table compact rd-table">
-        <thead><tr><th>Rater</th><th class="hide-sm">Date</th><th>Rating</th><th class="num">Points</th><th>Comments</th></tr></thead>
+        <thead><tr><th>Rater</th><th class="hide-sm">Season · date</th><th>Rating</th><th class="num">Points</th><th>Comments</th></tr></thead>
         <tbody>
           <% ctx.ratings.forEach(function (r) { %>
             <tr class="<%= r.disqualified || r.legacy ? 'rd-uncounted' : '' %>">
@@ -47,7 +46,7 @@
                 <% if (r.source === 'paper') { %><span class="tag">paper</span><% } %>
                 <% if (r.disqualified) { %><span class="tag tag-rejected" title="<%= r.disqualified_reason || '' %>">disqualified</span><% } %>
                 <% if (r.legacy) { %><span class="tag">old scale</span><% } %></td>
-              <td class="hide-sm small"><%= fmtDate(r.created_at) %></td>
+              <td class="hide-sm small"><%= ctx.season && r.season_id !== ctx.season.id ? `${r.season_name} · ` : '' %><%= fmtDate(r.created_at) %></td>
               <td><% if (r.grade) { %><%- include('../partials/level', { level: r.grade.level }) %> <%= r.grade.step ? levels.STEP_NAMES[r.grade.step] : '' %><% } else { %><%- include('../partials/level', { level: r.effective_level }) %><% } %></td>
               <td class="num"><%= fmt(r.overall) %></td>
               <td class="small pre"><%= r.evidence || '' %></td>
@@ -57,7 +56,7 @@
       </table>
     </div>
   <% } else { %>
-    <p class="small muted">No ratings submitted this season.</p>
+    <p class="small muted"><%= s.baseline ? 'No ratings since the assigned rating.' : 'No ratings yet.' %></p>
   <% } %>
 
   <% if (item.assigned_points !== null && item.assigned_points !== undefined) { %>
@@ -77,7 +76,7 @@
           <label class="grow">Reason <small class="muted">(kept with the rating)</small>
             <input name="note" maxlength="1000" placeholder="e.g. Watched Saturday's game; plays at C2 Medium"></label>
         </div>
-        <p class="small muted">Levels: <% levels.BANDS.forEach(function (b, i) { const pts = Object.values(b.points); const lo = Math.min.apply(null, pts), hi = Math.max.apply(null, pts); %><span class="nowrap"><%- include('../partials/level', { level: b.level }) %> <%= lo === hi ? lo : `${lo}–${hi}` %></span><%= i < levels.BANDS.length - 1 ? ' · ' : '' %><% }) %>. Averages round to the nearest point for the level. The number replaces the raters' average for this season (level, team score, exports); the ratings above are kept.</p>
+        <p class="small muted">Levels: <% levels.BANDS.forEach(function (b, i) { const pts = Object.values(b.points); const lo = Math.min.apply(null, pts), hi = Math.max.apply(null, pts); %><span class="nowrap"><%- include('../partials/level', { level: b.level }) %> <%= lo === hi ? lo : `${lo}–${hi}` %></span><%= i < levels.BANDS.length - 1 ? ' · ' : '' %><% }) %>. Averages round to the nearest point for the level. The number is a fresh start: it replaces the ratings above in the player's rating (they're kept on record), counts as one rating, and ratings submitted after it average in.</p>
         <% if (item.status === 'open') { %><label class="check"><input type="checkbox" name="resolve" value="on" checked> Mark this <%= locals.what || 'item' %> resolved</label><% } %>
         <div><button class="btn btn-primary btn-small" type="submit">Assign rating</button></div>
       </form>

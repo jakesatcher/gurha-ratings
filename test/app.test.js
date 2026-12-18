@@ -1515,7 +1515,7 @@ test('reviews: appeals and rating requests show the rating data, and the reviewe
   // The reviewer sees every rating, the average, the level override and the assign form
   const page = await rater.get('/reviews/appeals');
   assert.match(page.text, /Current rating/);
-  assert.match(page.text, /Raters' average/);
+  assert.match(page.text, /<div class="rd-label">Counted<\/div>/);
   assert.match(page.text, /4\.00/, 'raters average of 5 and 3');
   assert.match(page.text, /Strong skater, weak shot/);
   assert.match(page.text, /Admin final level D2/);
@@ -1553,7 +1553,7 @@ test('reviews: appeals and rating requests show the rating data, and the reviewe
   const q = await h.db.one(`INSERT INTO rating_requests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Sam', 'sam@test.com', 'Never rated') RETURNING id`, [reg.id, season.id]);
   const unl = await h.db.one(`INSERT INTO rating_requests (season_id, name, email, player_name) VALUES ($1, 'Kim', 'kim@test.com', 'New Guy') RETURNING id`, [season.id]);
   const reqs = await rater.get('/reviews/requests');
-  assert.match(reqs.text, /No ratings submitted this season/);
+  assert.match(reqs.text, /No ratings yet\./);
   assert.match(reqs.text, new RegExp(`action="/reviews/requests/${q.id}/assign"`));
   assert.doesNotMatch(reqs.text, new RegExp(`action="/reviews/requests/${unl.id}/assign"`));
   await h.post(rater, `/reviews/requests/${q.id}/assign`, { points: '5' }, '/reviews/requests');
@@ -1871,12 +1871,12 @@ test('season rollover: bring in rosters with carried ratings, rules and captains
   // The carried rating counts this season until a new one comes in
   await h.post(admin, '/season', { season_id: String(next.id), return_to: '/players' });
   assert.match((await admin.get(`/players/${rolly.id}`)).text, /Carried over: 5\.00/);
-  assert.match((await admin.get(`/teams/${newTeam.id}`)).text, /Carried over 5\.00 from /);
+  assert.match((await admin.get(`/teams/${newTeam.id}`)).text, /5\.00 · carried over from /);
   await h.post(rater, '/season', { season_id: String(next.id), return_to: '/players' });
   await h.post(rater, `/players/${rolly.id}/rate`, fullRating({ season_id: String(next.id), [S]: 'C2:M' }));
   const after = (await admin.get(`/players/${rolly.id}`)).text;
   assert.doesNotMatch(after, /Carried over: /);
-  assert.match(after, /Avg score <strong>8\.00/);
+  assert.match(after, /Rating <strong>8\.00/);
 
   // The archived season: read-only, out of the picker, still in history
   const archived = await h.db.one('SELECT archived_at, ratings_open FROM seasons WHERE id = $1', [old.id]);
@@ -1942,7 +1942,7 @@ test('ratings carry over automatically: a season imported without "bring in" sti
   await h.post(admin, '/season', { season_id: String(next.id), return_to: '/players' });
   const teamPage = (await admin.get(`/teams/${team.id}`)).text;
   assert.match(teamPage, /<span class="sb-num">1<\/span><span class="sb-label">Rated<\/span>/);
-  assert.match(teamPage, new RegExp(`Carried over 5\\.00 from ${first.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match(teamPage, new RegExp(`5\\.00 · carried over from ${first.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   assert.match((await admin.get('/players')).text, /<span class="sb-num">1<\/span><span class="sb-label">Rated<\/span>/);
   const unrated = (await admin.get('/players?status=none')).text;
   assert.doesNotMatch(unrated, /Carry, Carl/);
@@ -1955,7 +1955,7 @@ test('ratings carry over automatically: a season imported without "bring in" sti
   // A requested re-rating replaces it
   await h.post(rater, '/season', { season_id: String(next.id), return_to: '/players' });
   await h.post(rater, `/players/${carl.id}/rate`, fullRating({ season_id: String(next.id), [S]: 'C2:M' }));
-  assert.match((await admin.get(`/players/${carl.id}`)).text, /Avg score <strong>8\.00/);
+  assert.match((await admin.get(`/players/${carl.id}`)).text, /Rating <strong>8\.00/);
 });
 
 test('teams: admins add teams, move them between leagues, and delete them while keeping the players', async () => {
@@ -2208,4 +2208,45 @@ test('open appeals and rating requests carry over when their season is archived 
   const again = await h.db.one(`INSERT INTO rating_contests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Fan', 'fan@test.com', 'Once more') RETURNING id`, [p.id, old.id]);
   await h.post(admin, `/admin/seasons/${old.id}/archive`, {}, `/admin/seasons/${old.id}`);
   assert.strictEqual((await h.db.one('SELECT season_id FROM rating_contests WHERE id = $1', [again.id])).season_id, next.id);
+});
+
+test('ratings add up across seasons on the player and team pages', async () => {
+  const R = require('../src/lib/ratings');
+  await h.createUser({ email: 'cum-admin@test.com', name: 'Cum Admin', role: 'admin' });
+  const admin = await h.login(app, 'cum-admin@test.com');
+  const raters = [];
+  for (const k of [1, 2, 3]) raters.push(await h.createUser({ email: `cum-r${k}@test.com`, name: `Cum Rater ${k}`, role: 'rater' }));
+  const [a, b] = [
+    await h.db.one(`INSERT INTO seasons (name, start_date) VALUES ('Cum Fall', '2098-09-01') RETURNING id`),
+    await h.db.one(`INSERT INTO seasons (name, start_date) VALUES ('Cum Winter', '2098-12-01') RETURNING id`),
+  ];
+  const player = await h.db.one(`INSERT INTO players (first_name, last_name) VALUES ('Cumu', 'Lative') RETURNING id`);
+  const team = await h.db.one(`INSERT INTO teams (season_id, name, division) VALUES ($1, 'Cum Team', 'D2') RETURNING id`, [b.id]);
+  for (const s of [a, b]) {
+    const sp = await h.db.one(`INSERT INTO season_players (season_id, player_id) VALUES ($1, $2) RETURNING id`, [s.id, player.id]);
+    if (s === b) await h.db.query('INSERT INTO team_rosters (season_player_id, team_id) VALUES ($1, $2)', [sp.id, team.id]);
+  }
+  const categories = await R.getCategories();
+  const rate = async (seasonId, rater, grade) => {
+    const p = R.parseRatingForm({ [S]: grade }, categories);
+    await h.db.tx((c) => R.createRating(c, seasonId, player.id, rater.id, p.data, p.scores));
+  };
+  await rate(a.id, raters[0], 'D1:M'); // 5
+  await rate(a.id, raters[1], 'D1:H'); // 6
+  const view = async () => (await admin.get(`/players/${player.id}`)).text;
+  await h.post(admin, '/season', { season_id: String(b.id) }, '/players');
+  let page = await view();
+  assert.match(page, /Rating <strong>5\.50<\/strong>/, 'carried from Cum Fall with no Winter ratings');
+  assert.match(page, /carried over from Cum Fall \(2 ratings\)/);
+  await rate(b.id, raters[2], 'C2:M'); // 8 → (5 + 6 + 8) / 3
+  page = await view();
+  assert.match(page, /Rating <strong>6\.33<\/strong>/);
+  assert.match(page, /Still counted from earlier seasons/);
+  await rate(b.id, raters[0], 'C2:M'); // rater 1 re-rates 8 → (8 + 6 + 8) / 3
+  page = await view();
+  assert.match(page, /Rating <strong>7\.33<\/strong>/);
+  assert.match(page, /3 ratings incl\. earlier seasons/);
+  assert.match((await admin.get(`/teams/${team.id}`)).text, /7\.33/);
+  const summaries = await R.summariesForPlayers([{ id: player.id }], a.id);
+  assert.strictEqual(summaries.get(player.id).avgOverall, 5.5, 'Fall keeps its own rating');
 });

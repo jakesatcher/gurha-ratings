@@ -15,7 +15,7 @@
     </div>
     <p class="small muted"><%= x.teams || 'No team' %> · <%= x.season_name %> · suggested by <strong><%= x.user_name %></strong> (<%= x.user_email %>) on <%= fmtDate(x.created_at) %></p>
     <p class="grade-tag">Suggests <%- include('../partials/level', { level: g ? g.level : null }) %> <%= g && g.step ? levels.STEP_NAMES[g.step] : '' %> · <%= fmt(x.score) %> points
-      <span class="small muted">· current average <%= cur && cur.count ? `${fmt(cur.avgOverall)} (${cur.count} rating${cur.count === 1 ? '' : 's'})` : 'none yet' %></span></p>
+      <span class="small muted">· current rating <%= cur && cur.avgOverall !== null ? `${fmt(cur.avgOverall)} (${cur.basis})` : 'none yet' %></span></p>
     <% if (x.comment) { %><blockquote class="contest-message"><%= x.comment %></blockquote><% } %>
     <% if (x.status === 'pending') { %>
       <form method="post" action="/reviews/suggestions/<%= x.id %>" class="inline-form">

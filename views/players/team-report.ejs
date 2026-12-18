@@ -49,7 +49,7 @@
     </tbody>
   </table>
   </div>
-  <p class="small muted">* Rating assigned by a reviewer, or final level set by an admin. † Carried over from last season until this season's first rating. Final rating is the average of all raters' points unless a reviewer assigned one. Score is the sum of every skater's final rating, subs included; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
+  <p class="small muted">* Includes a rating assigned by a reviewer this season, or final level set by an admin. † No ratings yet this season: the rating comes from earlier seasons. Final rating is cumulative across seasons: the average of every rater's latest rating (each rater once), plus any assigned rating, which is a fresh start counted as one rating. Score is the sum of every skater's final rating, subs included; goalies are labelled and don't count toward the score, average or rules. Exceptions are exempt from the league's rating rules. A player on several teams (e.g. as a sub) has one rating per season, shown on each team.</p>
   <h3>Individual GURHA rating scale</h3>
   <div class="scale">
     <% levels.BANDS.forEach(function (b) { %><div><%- include('../partials/level', { level: b.level }) %> <span class="muted small"><%= Object.entries(b.points).map(([st, pts]) => st ? `${levels.STEP_NAMES[st]} ${pts}` : pts).join(' · ') %></span></div><% }) %>
