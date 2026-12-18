@@ -2159,3 +2159,53 @@ test('admin users page: sections, search, name check flags, delete', async () =>
   assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [real.id]));
   assert.ok(await h.db.one('SELECT id FROM users WHERE id = $1', [close.id]));
 });
+
+test('open appeals and rating requests carry over when their season is archived or rolled over', async () => {
+  await h.createUser({ email: 'carry-admin@test.com', name: 'Ap Admin', role: 'admin' });
+  const admin = await h.login(app, 'carry-admin@test.com');
+  const old = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  await h.post(admin, '/admin/players', { first_name: 'Appe', last_name: 'Aler', team: 'Appealers', division: 'D2', jersey_number: '8' }, '/admin/players/new');
+  await h.post(admin, '/admin/players', { first_name: 'Late', last_name: 'Appeal', team: 'Appealers', division: 'D2', jersey_number: '9' }, '/admin/players/new');
+  const p = await h.db.one(`SELECT id FROM players WHERE last_name = 'Aler'`);
+  const late = await h.db.one(`SELECT id FROM players WHERE last_name = 'Appeal' AND first_name = 'Late'`);
+  const ins = (status) => h.db.one(
+    `INSERT INTO rating_contests (player_id, season_id, name, email, message, status) VALUES ($1, $2, 'Fan', 'fan@test.com', 'Look again', $3) RETURNING id`, [p.id, old.id, status]);
+  const open = await ins('open');
+  const done = await ins('resolved');
+  const reqst = await h.db.one(`INSERT INTO rating_requests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Cap', 'cap@test.com', 'Please rate') RETURNING id`, [p.id, old.id]);
+
+  // Roll over to a new current season and archive the old one
+  const create = await h.post(admin, '/admin/seasons', { name: 'Appeal Carry Season', copy_from: String(old.id), carry_ratings: 'on', archive_source: 'on', make_current: 'on' }, '/admin/seasons');
+  const next = await h.db.one(`SELECT * FROM seasons WHERE name = 'Appeal Carry Season'`);
+  assert.match((await admin.get(create.headers.location)).text, /1 open appeal and 1 rating request carried over/);
+  const moved = await h.db.one('SELECT season_id, original_season_id FROM rating_contests WHERE id = $1', [open.id]);
+  assert.deepStrictEqual([moved.season_id, moved.original_season_id], [next.id, old.id]);
+  assert.strictEqual((await h.db.one('SELECT season_id FROM rating_requests WHERE id = $1', [reqst.id])).season_id, next.id);
+  assert.strictEqual((await h.db.one('SELECT season_id FROM rating_contests WHERE id = $1', [done.id])).season_id, old.id, 'resolved appeals stay with their season');
+  assert.match((await admin.get('/reviews/appeals')).text, new RegExp(`made in ${old.name}, carried over to Appeal Carry Season`));
+
+  // Deciding it assigns the rating in the new season
+  const r = await h.post(admin, `/reviews/appeals/${open.id}/assign`, { points: '7', resolve: 'on' }, '/reviews/appeals');
+  assert.strictEqual(r.status, 302);
+  const sp = await h.db.one('SELECT points_override FROM season_players WHERE season_id = $1 AND player_id = $2', [next.id, p.id]);
+  assert.strictEqual(Number(sp.points_override), 7);
+  assert.strictEqual((await h.db.one('SELECT status FROM rating_contests WHERE id = $1', [open.id])).status, 'resolved');
+  assert.strictEqual((await h.post(admin, `/reviews/requests/${reqst.id}/assign`, { points: '6' }, '/reviews/requests')).status, 302);
+
+  // An open appeal still filed in the archived season (e.g. made before this change) carries over when decided
+  const stray = await h.db.one(`INSERT INTO rating_contests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Fan', 'fan@test.com', 'Again') RETURNING id`, [late.id, old.id]);
+  assert.strictEqual((await h.post(admin, `/reviews/appeals/${stray.id}/assign`, { points: '4', resolve: 'on' }, '/reviews/appeals')).status, 302);
+  assert.strictEqual(Number((await h.db.one('SELECT points_override FROM season_players WHERE season_id = $1 AND player_id = $2', [next.id, late.id])).points_override), 4);
+  assert.deepStrictEqual(Object.values(await h.db.one('SELECT season_id, original_season_id FROM rating_contests WHERE id = $1', [stray.id])), [next.id, old.id]);
+
+  // A resolved appeal in the archived season can't be changed there
+  await h.post(admin, `/reviews/appeals/${done.id}/assign`, { points: '9' }, '/reviews/appeals');
+  assert.strictEqual(Number((await h.db.one('SELECT points_override FROM season_players WHERE season_id = $1 AND player_id = $2', [next.id, p.id])).points_override), 6, 'still the rating request\'s 6');
+  assert.strictEqual((await h.db.one('SELECT assigned_points FROM rating_contests WHERE id = $1', [done.id])).assigned_points, null);
+
+  // Archiving a season on its own moves its open appeals to the current season
+  await h.db.query('UPDATE seasons SET archived_at = NULL WHERE id = $1', [old.id]);
+  const again = await h.db.one(`INSERT INTO rating_contests (player_id, season_id, name, email, message) VALUES ($1, $2, 'Fan', 'fan@test.com', 'Once more') RETURNING id`, [p.id, old.id]);
+  await h.post(admin, `/admin/seasons/${old.id}/archive`, {}, `/admin/seasons/${old.id}`);
+  assert.strictEqual((await h.db.one('SELECT season_id FROM rating_contests WHERE id = $1', [again.id])).season_id, next.id);
+});

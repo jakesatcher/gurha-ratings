@@ -2,15 +2,13 @@
 
 // Archived seasons are read-only. Any change to a season's data (ratings, rosters, positions, rules,
 // caps, exceptions, assigned ratings, imports) is refused when the season it belongs to is archived.
-// The season is found from the thing being changed (a team, a rating, an appeal) or, for pages that
+// The season is found from the thing being changed (a team, a rating, a paper form) or, for pages that
 // work on "the season you're viewing", from the season picker.
 const db = require('../db');
 
 const BY_ID = [
   [/^\/(?:admin\/)?teams\/(\d+)(?:\/|$)/, 'SELECT season_id FROM teams WHERE id = $1'],
   [/^\/admin\/ratings\/(\d+)(?:\/|$)/, 'SELECT season_id FROM ratings WHERE id = $1'],
-  [/^\/reviews\/appeals\/(\d+)\/assign$/, 'SELECT season_id FROM rating_contests WHERE id = $1'],
-  [/^\/reviews\/requests\/(\d+)\/assign$/, 'SELECT season_id FROM rating_requests WHERE id = $1'],
   [/^\/admin\/paper\/forms\/(\d+)\/enter$/, 'SELECT season_id FROM paper_forms WHERE id = $1'],
 ];
 
@@ -31,6 +29,8 @@ async function seasonFor(req) {
       return row && row.season_id ? row.season_id : null;
     }
   }
+  // Appeals and rating requests aren't locked here: an open one in an archived season carries over to
+  // the current season when it's decided (see assignFromReview in routes/reviews.js).
   if (req.season && VIEWED.some((re) => re.test(req.path))) return req.season.id;
   return null;
 }

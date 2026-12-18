@@ -12,6 +12,7 @@ const roster = require('../lib/roster');
 const mailer = require('../lib/mailer');
 const emails = require('../lib/emails');
 const { audit } = require('../lib/audit');
+const { carryOpenReviews } = require('../lib/reviews-carry');
 const { formatDateTime } = require('../lib/when');
 const { requireRater } = require('../middleware/auth');
 
@@ -94,6 +95,18 @@ async function assignFromReview(req, res, kind) {
     req.flash('error', "This request is for someone who isn't listed yet. Add them to a team first, then rate them.");
     return go();
   }
+  // An open item from an archived season carries over to the current season (where the player is
+  // playing now); a resolved one stays with its season and can't be changed there.
+  const itemSeason = item.season_id ? await db.one('SELECT id, name, archived_at FROM seasons WHERE id = $1', [item.season_id]) : null;
+  if (itemSeason && itemSeason.archived_at) {
+    const current = await db.one('SELECT id, name, archived_at FROM seasons WHERE is_current');
+    if (item.status !== 'open' || !current || current.archived_at || current.id === itemSeason.id) {
+      req.flash('error', `${itemSeason.name} is archived, so a rating can't be assigned there.${item.status !== 'open' ? ` Reopen the ${kind === 'appeal' ? 'appeal' : 'request'} to carry it over to the current season.` : ''}`);
+      return go();
+    }
+    await db.tx((c) => carryOpenReviews(c, itemSeason.id, current.id));
+    item.season_id = current.id;
+  }
   const seasonId = item.season_id || (req.season && req.season.id);
   const entry = seasonId ? await roster.seasonPlayer(seasonId, item.player_id) : null;
   if (!entry) {
@@ -166,10 +179,11 @@ router.use('/reviews', async (req, res, next) => {
 router.get('/reviews/appeals', async (req, res) => {
   const show = ['all', 'reevaluations'].includes(req.query.show) ? req.query.show : 'open';
   const contests = await db.many(
-    `SELECT c.*, p.first_name, p.last_name, s.name AS season_name, u.name AS resolved_by_name
+    `SELECT c.*, p.first_name, p.last_name, s.name AS season_name, os.name AS original_season_name, u.name AS resolved_by_name
        FROM rating_contests c
        JOIN players p ON p.id = c.player_id
        LEFT JOIN seasons s ON s.id = c.season_id
+       LEFT JOIN seasons os ON os.id = c.original_season_id
        LEFT JOIN users u ON u.id = c.resolved_by
       ${show === 'open' ? "WHERE c.status = 'open'" : show === 'reevaluations' ? "WHERE c.status = 'open' AND c.reevaluation" : ''}
       ORDER BY (c.status = 'open') DESC, ${show === 'reevaluations' ? 'c.next_game_at ASC NULLS LAST,' : ''} c.created_at DESC
@@ -305,13 +319,14 @@ router.post('/reviews/players/:id/third-review', async (req, res) => {
 router.get('/reviews/requests', async (req, res) => {
   const show = req.query.show === 'all' ? 'all' : 'open';
   const requests = await db.many(
-    `SELECT q.*, p.first_name, p.last_name, s.name AS season_name, u.name AS resolved_by_name,
+    `SELECT q.*, p.first_name, p.last_name, s.name AS season_name, os.name AS original_season_name, u.name AS resolved_by_name,
             (SELECT string_agg(t.name || coalesce(' #' || tr.jersey_number, ''), ', ' ORDER BY tr.is_sub, t.name)
                FROM season_players sp JOIN team_rosters tr ON tr.season_player_id = sp.id JOIN teams t ON t.id = tr.team_id
               WHERE sp.player_id = q.player_id AND sp.season_id = q.season_id) AS teams
        FROM rating_requests q
        LEFT JOIN players p ON p.id = q.player_id
        LEFT JOIN seasons s ON s.id = q.season_id
+       LEFT JOIN seasons os ON os.id = q.original_season_id
        LEFT JOIN users u ON u.id = q.resolved_by
       ${show === 'open' ? "WHERE q.status = 'open'" : ''}
       ORDER BY (q.status = 'open') DESC, q.next_game_at ASC NULLS LAST, q.created_at DESC

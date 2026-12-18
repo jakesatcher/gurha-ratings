@@ -16,7 +16,7 @@
     </div>
     <p class="small muted">
       <%= q.player_id ? (q.teams || 'No team') : [q.team_text, q.jersey ? `#${q.jersey}` : ''].filter(Boolean).join(' ') || 'Team not given' %>
-      · <%= fmtDate(q.created_at) %><%= q.season_name ? ` · ${q.season_name}` : '' %>
+      · <%= fmtDate(q.created_at) %><%= q.original_season_name && q.original_season_name !== q.season_name ? ` · made in ${q.original_season_name}, carried over to ${q.season_name || 'this season'}` : q.season_name ? ` · ${q.season_name}` : '' %>
       · from <strong><%= q.name %></strong> &lt;<a href="mailto:<%= q.email %>"><%= q.email %></a>&gt;
     </p>
     <% if (q.next_game_at) { %><p class="reeval"><strong>Next game</strong> <%= formatDateTime(q.next_game_at) %><% if (new Date(q.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>

@@ -15,7 +15,7 @@
       <h2><a href="/players/<%= c.player_id %>"><%= c.first_name %> <%= c.last_name %></a></h2>
       <span class="tag <%= c.status === 'open' ? 'tag-pending' : 'tag-approved' %>"><%= c.status %></span>
     </div>
-    <p class="small muted"><%= fmtDate(c.created_at) %><%= c.season_name ? ` · ${c.season_name}` : '' %> · from <strong><%= c.name %></strong> &lt;<a href="mailto:<%= c.email %>"><%= c.email %></a>&gt;<%= c.relationship ? ` · ${c.relationship}` : '' %></p>
+    <p class="small muted"><%= fmtDate(c.created_at) %><%= c.original_season_name && c.original_season_name !== c.season_name ? ` · made in ${c.original_season_name}, carried over to ${c.season_name || 'this season'}` : c.season_name ? ` · ${c.season_name}` : '' %> · from <strong><%= c.name %></strong> &lt;<a href="mailto:<%= c.email %>"><%= c.email %></a>&gt;<%= c.relationship ? ` · ${c.relationship}` : '' %></p>
     <% if (c.requested_level) { %><p>Thinks the rating should be <%- include('../partials/level', { level: c.requested_level }) %></p><% } %>
     <% if (c.reevaluation) { %><p class="reeval"><strong>Reevaluation requested</strong> · next game <strong><%= c.next_game_at ? formatDateTime(c.next_game_at) : 'not given' %></strong><% if (c.next_game_at && new Date(c.next_game_at) < new Date()) { %> <span class="tag">past</span><% } %></p><% } %>
     <blockquote class="contest-message"><%= c.message %></blockquote>

@@ -10,6 +10,7 @@ const R = require('../lib/ratings');
 const levels = require('../lib/levels');
 const { upsertPlayers } = require('../lib/players');
 const { audit } = require('../lib/audit');
+const { carryOpenReviews } = require('../lib/reviews-carry');
 
 const router = express.Router();
 const id = (req) => Number(req.params.id) || 0;
@@ -66,7 +67,7 @@ async function finalRatings(seasonId) {
 // league caps and rules, team exceptions, and team captains. The source season's own ratings are never
 // touched. Safe to run more than once: anything already in the target season is left as it is.
 async function portSeason(client, fromId, toId, { carryRatings = true, copyRules = true, moveCaptains = true, finals = null } = {}) {
-  const out = { teams: 0, players: 0, carried: 0, rules: 0, exceptions: 0, captains: 0 };
+  const out = { teams: 0, players: 0, carried: 0, rules: 0, exceptions: 0, captains: 0, appeals: 0, requests: 0 };
   // League names: from a season on the old names into one on today's, convert them (D3 → D2, ...).
   const { rows: namings } = await client.query('SELECT id, division_names FROM seasons WHERE id = ANY($1::int[])', [[fromId, toId]]);
   const naming = (sid) => (namings.find((n) => n.id === sid) || {}).division_names;
@@ -132,6 +133,10 @@ async function portSeason(client, fromId, toId, { carryRatings = true, copyRules
       [fromId, toId]
     )).rowCount;
   }
+  // Open appeals and rating requests follow the roster into the new season.
+  const carried = await carryOpenReviews(client, fromId, toId);
+  out.appeals = carried.appeals;
+  out.requests = carried.requests;
   if (moveCaptains) {
     out.captains = (await client.query(
       `UPDATE users u SET captain_team_id = nt.id
@@ -155,7 +160,17 @@ function portSummary(r) {
   if (r.rules) parts.push(`${r.rules} league cap${r.rules === 1 ? '' : 's'} and rule${r.rules === 1 ? '' : 's'}`);
   if (r.exceptions) parts.push(`${r.exceptions} exception${r.exceptions === 1 ? '' : 's'}`);
   if (r.captains) parts.push(`${r.captains} captain${r.captains === 1 ? '' : 's'} moved`);
+  const moved = carriedText(r);
+  if (moved) parts.push(`${moved} carried over`);
   return parts.join(', ');
+}
+
+// "2 open appeals and 1 rating request", or '' when none moved.
+function carriedText({ appeals = 0, requests = 0 } = {}) {
+  const parts = [];
+  if (appeals) parts.push(`${appeals} open appeal${appeals === 1 ? '' : 's'}`);
+  if (requests) parts.push(`${requests} rating request${requests === 1 ? '' : 's'}`);
+  return parts.join(' and ');
 }
 
 // ---------- Seasons ----------
@@ -366,6 +381,9 @@ router.post('/seasons/:id/division-names', async (req, res) => {
 
 async function archive(client, seasonId, userId) {
   await client.query('UPDATE seasons SET archived_at = now(), archived_by = $2, ratings_open = false, updated_at = now() WHERE id = $1 AND archived_at IS NULL', [seasonId, userId]);
+  // Its open appeals and rating requests move to the current season, so they can still be decided.
+  const { rows } = await client.query('SELECT id FROM seasons WHERE is_current AND id <> $1', [seasonId]);
+  return rows.length ? carryOpenReviews(client, seasonId, rows[0].id) : { appeals: 0, requests: 0 };
 }
 
 // Archived seasons are read-only and left out of the everyday season picker. Their ratings stay, and
@@ -383,10 +401,11 @@ router.post('/seasons/:id/archive', async (req, res) => {
     req.flash('error', `${season.name} is the current season. Make another season current before archiving it.`);
     return res.redirect(`/admin/seasons/${season.id}`);
   }
-  await db.tx((c) => archive(c, season.id, req.user.id));
-  await audit(req.user.id, 'season_archived', 'season', season.id, { name: season.name });
+  const moved = await db.tx((c) => archive(c, season.id, req.user.id));
+  await audit(req.user.id, 'season_archived', 'season', season.id, { name: season.name, ...moved });
   if (req.session.seasonId === season.id) delete req.session.seasonId;
-  req.flash('success', `${season.name} is archived: read-only, with its ratings kept. It's still listed here and on each player's history.`);
+  const movedText = carriedText(moved);
+  req.flash('success', `${season.name} is archived: read-only, with its ratings kept. It's still listed here and on each player's history.${movedText ? ` ${movedText} moved to the current season.` : ''}`);
   res.redirect('/admin/seasons');
 });
 
