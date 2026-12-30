@@ -292,6 +292,7 @@ Importing a new export over a season that already has rosters (for example one p
 - A team whose SportsEngine number changed (`3 ACE LANDSCAPING` → `1 ACE LANDSCAPING`) is the same team when it's in the same league.
 - League names: files with an old-only name (`D3`, `D1/C2`) are translated to today's names; files already using today's names (`C1B2`, `C2`, `D1`, `D2`) are kept as they are.
 - If no season has the file's exact name, the current season is preselected when its name fits (`Winter` for `WINTER 2027`).
+- **Not on current roster:** once a season has had a roster import, players carried over from the previous season (by *Bring in rosters*) that no import has listed are flagged *Not on current roster* on their team page and team summary. The import result counts them, and **Admin → Seasons → (season) → Not on current roster** lists them with **Keep selected** (clears the flag) and **Take selected off their team** (they stay in the season unrostered; ratings are kept).
 
 ## Paper rating forms
 

@@ -424,7 +424,36 @@ router.get('/seasons/:id', async (req, res) => {
   const otherSeasons = await db.many('SELECT id, name, archived_at FROM seasons WHERE id <> $1 ORDER BY coalesce(start_date, created_at::date) DESC, id DESC', [season.id]);
   const archivedByName = season.archived_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [season.archived_by])) || {}).name : null;
   const renames = season.division_names === 'former' ? await divisionRenames(season.id) : [];
-  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount, otherSeasons, archivedByName, renames });
+  const notOnRoster = await roster.notOnRoster(season.id);
+  res.render('admin/season', { title: season.name, editSeason: season, teams, unassigned, ratingCount, otherSeasons, archivedByName, renames, notOnRoster });
+});
+
+// Carried-over players the imported roster doesn't list: keep them, or take them off the team (a person
+// left with no team stays in the season, unrostered). Ratings are never touched.
+router.post('/seasons/:id/not-on-roster', async (req, res) => {
+  const season = await db.one('SELECT * FROM seasons WHERE id = $1', [id(req)]);
+  if (!season) return res.redirect('/admin/seasons');
+  const ids = [].concat(req.body.spots || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const flagged = new Map((await roster.notOnRoster(season.id)).map((r) => [r.id, r]));
+  const picked = ids.filter((i) => flagged.has(i));
+  if (!picked.length) {
+    req.flash('error', 'Select at least one player.');
+    return res.redirect(`/admin/seasons/${season.id}#not-on-roster`);
+  }
+  const remove = req.body.action === 'remove';
+  await db.tx(async (c) => {
+    if (remove) {
+      const { rows } = await c.query('DELETE FROM team_rosters WHERE id = ANY($1::int[]) RETURNING season_player_id', [picked]);
+      for (const spId of new Set(rows.map((r) => r.season_player_id))) await roster.upsertMembership(c, spId, { team_id: null, source: 'manual' });
+    } else {
+      await c.query(`UPDATE team_rosters SET source = 'kept', updated_at = now() WHERE id = ANY($1::int[])`, [picked]);
+    }
+    await audit(req.user.id, remove ? 'carried_spots_removed' : 'carried_spots_kept', 'season', season.id, {
+      spots: picked.map((i) => ({ player_id: flagged.get(i).player_id, team: flagged.get(i).team })),
+    }, c);
+  });
+  req.flash('success', `${picked.length} player${picked.length === 1 ? '' : 's'} ${remove ? 'taken off their team (ratings kept)' : 'kept on their team'}.`);
+  res.redirect(`/admin/seasons/${season.id}#not-on-roster`);
 });
 
 router.post('/seasons/:id', async (req, res) => {

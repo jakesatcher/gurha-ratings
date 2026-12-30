@@ -68,6 +68,10 @@
 
 <% const regulars = players.filter(function (p) { return !p.team_is_sub; }); const subs = players.filter(function (p) { return p.team_is_sub && !p.added_by; }); const added = players.filter(function (p) { return p.team_is_sub && p.added_by; }); %>
 <% if (!players.length) { %><div class="card center"><p>No players on this team yet.</p></div><% } %>
+<% const notOn = players.filter(function (p) { return p.not_on_roster; }); if (notOn.length) { %>
+  <div class="alert alert-warn" id="not-on-roster"><strong><%= notOn.length %></strong> player<%= notOn.length === 1 ? '' : 's' %> carried over from last season <%= notOn.length === 1 ? 'isn’t' : 'aren’t' %> on this season's imported roster: <%= notOn.map(function (p) { return p.first_name + ' ' + p.last_name; }).join(', ') %>.
+    <% if (currentUser.role === 'admin') { %><a href="/admin/seasons/<%= team.season_id %>#not-on-roster">Review them</a> (keep, or take off the team; ratings are kept either way).<% } %></div>
+<% } %>
 <ul class="player-list">
   <% regulars.forEach(function (p) { %>
     <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }), goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>

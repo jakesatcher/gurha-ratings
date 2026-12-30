@@ -32,7 +32,7 @@ test('re-importing rosters keeps ratings, moves players, rosters the unrostered 
   const mk = (f, l) => h.db.one('INSERT INTO players (first_name, last_name, name_key) VALUES ($1, $2, $3) RETURNING *', [f, l, nameKey(f, l)]);
   const put = async (sid, pid, tid) => {
     const sp = await h.db.one('INSERT INTO season_players (season_id, player_id) VALUES ($1, $2) ON CONFLICT (season_id, player_id) DO UPDATE SET updated_at = now() RETURNING id', [sid, pid]);
-    await h.db.query('INSERT INTO team_rosters (season_player_id, team_id) VALUES ($1, $2)', [sp.id, tid]);
+    await h.db.query(`INSERT INTO team_rosters (season_player_id, team_id, source) VALUES ($1, $2, 'copy')`, [sp.id, tid]);
   };
   const bea = await mk('Bea', 'Defender'); // on the Penguins, but the file has her on the Bears
   const stay = await mk('Stan', 'Stays'); // not in the file
@@ -44,6 +44,8 @@ test('re-importing rosters keeps ratings, moves players, rosters the unrostered 
     await h.db.query('INSERT INTO ratings (season_id, player_id, rater_id, scale) VALUES ($1, $2, $3, 7)', [sid, pid, rater.id]);
   }
   const ratingsBefore = (await h.db.one('SELECT count(*)::int AS n FROM ratings')).n;
+  // Before any roster import, ported players aren't flagged
+  assert.doesNotMatch((await admin.get(`/teams/${oldPens.id}`)).text, /Not on current roster/);
 
   const page = await admin.get('/admin/import');
   await admin.post('/admin/import/sportsengine').field('_csrf', h.csrfFrom(page.text)).attach('file', FIXTURE, 'roster.xls');
@@ -71,4 +73,24 @@ test('re-importing rosters keeps ratings, moves players, rosters the unrostered 
   // Their ratings follow them: Fran's earlier-season rating counts on the team page
   const fpage = (await admin.get(`/players/${fran.id}`)).text;
   assert.match(fpage, /1 rating incl\. earlier seasons|carried over|earlier seasons/);
+
+  // Stan was carried over but isn't in the file: flagged on the team page, the summary, the season page
+  assert.match(done.text, /<strong>1<\/strong> player carried over from last season isn’t in this file/);
+  const teamPage = (await admin.get(`/teams/${oldPens.id}`)).text;
+  assert.match(teamPage, /Stays, Stan[\s\S]{0,800}Not on current roster/);
+  assert.strictEqual((teamPage.match(/tag tag-warn" title="Carried over/g) || []).length, 1, 'only Stan: imported players are confirmed');
+  assert.match((await admin.get(`/reports/teams?team=${oldPens.id}`)).text, /Stan Stays<\/a>[^\n]*Not on current roster/);
+  const seasonPage = (await admin.get(`/admin/seasons/${season.id}`)).text;
+  assert.match(seasonPage, /Not on current roster \(1\)/);
+  const spot = await h.db.one(`SELECT tr.id FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE sp.player_id = $1 AND sp.season_id = $2`, [stay.id, season.id]);
+  // Keep → no longer flagged
+  await h.post(admin, `/admin/seasons/${season.id}/not-on-roster`, { action: 'keep', spots: String(spot.id) }, `/admin/seasons/${season.id}`);
+  assert.doesNotMatch((await admin.get(`/teams/${oldPens.id}`)).text, /Not on current roster/);
+  // Flag again and take him off the team: unrostered, ratings and player kept
+  await h.db.query(`UPDATE team_rosters SET source = 'copy' WHERE id = $1`, [spot.id]);
+  const before = (await h.db.one('SELECT count(*)::int AS n FROM ratings')).n;
+  await h.post(admin, `/admin/seasons/${season.id}/not-on-roster`, { action: 'remove', spots: String(spot.id) }, `/admin/seasons/${season.id}`);
+  assert.deepStrictEqual(await spots(stay.id), [null], 'still in the season, with no team');
+  assert.strictEqual((await h.db.one('SELECT count(*)::int AS n FROM ratings')).n, before);
+  assert.doesNotMatch((await admin.get(`/admin/seasons/${season.id}`)).text, /Not on current roster \(/);
 });

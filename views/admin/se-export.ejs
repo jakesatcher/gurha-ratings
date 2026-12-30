@@ -22,6 +22,10 @@
       <% }) %></ul>
     </details>
   <% } %>
+  <% if (result.notOnRoster) { %>
+    <div class="alert alert-warn"><strong><%= result.notOnRoster %></strong> player<%= result.notOnRoster === 1 ? '' : 's' %> carried over from last season <%= result.notOnRoster === 1 ? 'isn’t' : 'aren’t' %> in this file. They're flagged <span class="tag tag-warn">Not on current roster</span> on their team.
+      <a href="/admin/seasons/<%= importSeason.id %>#not-on-roster">Review them</a> to keep them or take them off their team (ratings are kept).</div>
+  <% } %>
   <% if (result.emptied && result.emptied.length) { %>
     <div class="alert alert-warn">These teams have no players now: <%= result.emptied.map(function (t) { return t.name; }).join(', ') %>.
       If they're gone this season, delete them from <a href="/admin/seasons/<%= importSeason.id %>">Season settings</a> (players and ratings are kept).</div>

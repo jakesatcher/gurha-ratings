@@ -115,10 +115,39 @@ async function searchRoster(seasonId, { q, teamId, position, includeInactive } =
   return db.many(`${ROSTER_SELECT} WHERE ${where.join(' AND ')} ORDER BY lower(p.last_name), lower(p.first_name) LIMIT 2000`, params);
 }
 
+// "Carried over but not on the current roster": a spot copied from the previous season (source 'copy')
+// that no roster import has listed since, once this season has had a roster import. An import that
+// lists the player confirms the spot; an admin can also keep it ('kept') or take it off the team.
+const ROSTER_IMPORTED = (seasonExpr) =>
+  `EXISTS (SELECT 1 FROM team_rosters ix JOIN season_players isp ON isp.id = ix.season_player_id
+            WHERE isp.season_id = ${seasonExpr} AND ix.source IN ('sportsengine', 'import'))`;
+
+async function rosterImported(seasonId, client = db) {
+  return (await client.query(`SELECT ${ROSTER_IMPORTED('$1')} AS yes`, [seasonId])).rows[0].yes;
+}
+
+// Every flagged spot in a season, for the season page and the import result.
+async function notOnRoster(seasonId, client = db) {
+  const { rows } = await client.query(
+    `SELECT tr.id, tr.team_id, t.name AS team, t.division, p.id AS player_id, p.first_name, p.last_name,
+            cf.name AS carried_from_name
+       FROM team_rosters tr
+       JOIN season_players sp ON sp.id = tr.season_player_id
+       JOIN players p ON p.id = sp.player_id
+       LEFT JOIN teams t ON t.id = tr.team_id
+       LEFT JOIN seasons cf ON cf.id = sp.carried_from_season_id
+      WHERE sp.season_id = $1 AND tr.source = 'copy' AND p.active AND ${ROSTER_IMPORTED('$1')}
+      ORDER BY t.division NULLS LAST, lower(t.name) NULLS LAST, lower(p.last_name), lower(p.first_name)`,
+    [seasonId]
+  );
+  return rows;
+}
+
 // Players on one team, with that team's jersey number and sub flag (regulars first).
 async function teamRoster(teamId) {
   return db.many(
-    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub, tr.position AS team_position
+    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub, tr.position AS team_position,
+            (tr.source = 'copy' AND ${ROSTER_IMPORTED('r.season_id')}) AS not_on_roster
        FROM (${ROSTER_SELECT}) r
        JOIN team_rosters tr ON tr.season_player_id = r.season_player_id AND tr.team_id = $1
       WHERE r.active
@@ -205,6 +234,7 @@ async function upsertMembership(client, seasonPlayerId, { team_id, jersey_number
        position = coalesce(EXCLUDED.position, team_rosters.position),
        is_sub = team_rosters.is_sub AND EXCLUDED.is_sub,
        registration_id = coalesce(EXCLUDED.registration_id, team_rosters.registration_id),
+       source = CASE WHEN team_rosters.source = 'copy' THEN EXCLUDED.source ELSE team_rosters.source END,
        updated_at = now()`,
     [seasonPlayerId, team_id, jersey_number || null, position || null, Boolean(is_sub), registration_id || null, source]
   );
@@ -212,6 +242,8 @@ async function upsertMembership(client, seasonPlayerId, { team_id, jersey_number
 
 module.exports = {
   currentTwin,
+  rosterImported,
+  notOnRoster,
   ROSTER_SELECT,
   listSeasons,
   loadSeason,

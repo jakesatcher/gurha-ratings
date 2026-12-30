@@ -81,6 +81,30 @@
 </section>
 
 <div class="grid-2">
+<% if (notOnRoster.length) { %>
+<section class="card" id="not-on-roster">
+  <h2>Not on current roster (<%= notOnRoster.length %>)</h2>
+  <p class="small muted">These players were carried over from the previous season, but the roster imported for <%= s.name %> doesn't list them on this team. Keep them if they're still playing, or take them off the team. Their ratings stay with the player either way.</p>
+  <form method="post" action="/admin/seasons/<%= s.id %>/not-on-roster" class="stack" data-check-scope>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label class="check"><input type="checkbox" data-check-all="spots"> Select all</label>
+    <div class="table-wrap"><table class="table compact">
+      <thead><tr><th></th><th>Player</th><th>Team</th><th>League</th><th>Carried over from</th></tr></thead>
+      <tbody><% notOnRoster.forEach(function (r) { %>
+        <tr><td><input type="checkbox" name="spots" value="<%= r.id %>" aria-label="Select <%= r.first_name %> <%= r.last_name %>"></td>
+          <td><a href="/players/<%= r.player_id %>"><%= r.last_name %>, <%= r.first_name %></a></td>
+          <td><% if (r.team_id) { %><a href="/teams/<%= r.team_id %>"><%= r.team %></a><% } else { %><span class="muted">No team</span><% } %></td>
+          <td><%= r.division || '' %></td><td class="small muted"><%= r.carried_from_name || '' %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+    <div class="actions">
+      <button class="btn" type="submit" name="action" value="keep">Keep selected</button>
+      <button class="btn btn-danger" type="submit" name="action" value="remove" data-confirm-click="Take the selected players off these teams? They stay in the database with all their ratings.">Take selected off their team</button>
+    </div>
+  </form>
+</section>
+<% } %>
+
 <% if (!s.archived_at) { %>
 <section class="card" id="port">
   <h2>Bring in rosters from another season</h2>

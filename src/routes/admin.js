@@ -880,6 +880,7 @@ router.post('/import/sportsengine/confirm', async (req, res) => {
       skipped: total.skipped,
       moved: total.moved.length,
     }, c);
+    total.notOnRoster = (await roster.notOnRoster(season.id, c)).length;
     return total;
   });
 
