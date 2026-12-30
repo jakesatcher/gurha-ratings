@@ -15,6 +15,17 @@
       <% }) %></ul>
     </details>
   <% } %>
+  <% if (result.moved && result.moved.length) { %>
+    <details class="card"><summary><strong><%= result.moved.length %></strong> player<%= result.moved.length === 1 ? '' : 's' %> moved to a new team (ratings kept)</summary>
+      <ul class="small"><% result.moved.forEach(function (m) { %>
+        <li><a href="/players/<%= m.player_id %>"><%= m.name %></a>: <%= m.from %> → <%= m.to %></li>
+      <% }) %></ul>
+    </details>
+  <% } %>
+  <% if (result.emptied && result.emptied.length) { %>
+    <div class="alert alert-warn">These teams have no players now: <%= result.emptied.map(function (t) { return t.name; }).join(', ') %>.
+      If they're gone this season, delete them from <a href="/admin/seasons/<%= importSeason.id %>">Season settings</a> (players and ratings are kept).</div>
+  <% } %>
   <% if (result.ambiguous.length) { %>
     <div class="alert alert-warn"><strong><%= result.ambiguous.length %></strong> new player<%= result.ambiguous.length === 1 ? ' shares' : 's share' %> a name with several existing players and couldn't be matched automatically.
       <a href="/admin/duplicates">Review possible duplicates</a>.</div>
@@ -87,6 +98,8 @@
       <% localSeasons.forEach(function (s) { %>
         <label class="check"><input type="radio" name="target" value="<%= s.id %>" <%= match && match.id === s.id ? 'checked' : '' %>> <%= s.name %><%= s.is_current ? ' (current)' : '' %></label>
       <% }) %>
+      <label class="check"><input type="checkbox" name="move" checked> Move players to the teams in this file</label>
+      <p class="small muted">A player already on a different team in this season is taken off that team and put on the one in the file, with all their ratings. People who aren't in the file stay where they are. Teams you didn't select above are left alone.</p>
       <p class="small muted">SportNgin IDs change with every registration, so people are matched by a known ID, then by name + date of birth ("(Sub)" and similar tags are ignored). A person on several teams gets one record, with a roster spot on each team, and is rated once per season. Existing jersey numbers and positions are only replaced when the file has a value. Nobody is deleted.</p>
     </section>
     <div class="actions">

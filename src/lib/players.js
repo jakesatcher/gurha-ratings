@@ -117,9 +117,9 @@ function parseUpload(buffer, filename = '') {
 // Inserts or updates people and their team spots for a season.
 // Returns counts plus `matches`: how each row was resolved (for the import report).
 // Pass the same `seen` Set across calls that make up one import so people count once.
-async function upsertPlayers(rawRows, source, seasonId, client = db, { seen } = {}) {
+async function upsertPlayers(rawRows, source, seasonId, client = db, { seen, oldNames = source === 'sportsengine' } = {}) {
   if (!seasonId) throw new Error('Choose a season to import into.');
-  const result = { created: 0, updated: 0, skipped: 0, errors: [], matches: [], ambiguous: [] };
+  const result = { created: 0, updated: 0, skipped: 0, errors: [], matches: [], ambiguous: [], placed: [] };
   const seenThisImport = seen || new Set();
   for (let i = 0; i < rawRows.length; i++) {
     const p = normalizePlayer(rawRows[i]);
@@ -155,7 +155,7 @@ async function upsertPlayers(rawRows, source, seasonId, client = db, { seen } = 
     }
     seenThisImport.add(player.id);
     for (const id of [p.external_id, ...p.extra_ids]) await linkExternalId(client, player.id, id, source);
-    const team = await findOrCreateTeam(client, seasonId, { name: p.team, division: p.division, external_id: p.team_external_id, oldNames: source === 'sportsengine' });
+    const team = await findOrCreateTeam(client, seasonId, { name: p.team, division: p.division, external_id: p.team_external_id, oldNames });
     const spId = await ensureSeasonPlayer(client, seasonId, player.id, source);
     await upsertMembership(client, spId, {
       team_id: team && team.id,
@@ -165,6 +165,7 @@ async function upsertPlayers(rawRows, source, seasonId, client = db, { seen } = 
       registration_id: p.external_id,
       source,
     });
+    result.placed.push({ player_id: player.id, season_player_id: spId, team_id: team ? team.id : null });
   }
   return result;
 }

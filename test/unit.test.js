@@ -293,3 +293,11 @@ test('ratings are cumulative across seasons: each rater once (latest), assigned 
   const dq = summarize([...fall, { ...r(20, 5, 20, '12-03'), disqualified: true }, { ...r(20, 6, 20, '12-04'), legacy: true }], cats, {}, ctx(20));
   assert.deepStrictEqual([dq.avgOverall, dq.disqualifiedCount, dq.legacyCount], [5.5, 1, 1]);
 });
+
+test('usesOldDivisionNames: only old-only league names (D3, D1/C2) mark a file as using the old names', () => {
+  const { usesOldDivisionNames } = require('../src/lib/levels');
+  assert.strictEqual(usesOldDivisionNames(['C1B2', 'C2', 'D1', 'D2']), false, "today's names are left as they are");
+  assert.strictEqual(usesOldDivisionNames(['C1B2', 'D2', 'D3']), true);
+  assert.strictEqual(usesOldDivisionNames(['D1/C2', 'D2']), true);
+  assert.strictEqual(usesOldDivisionNames([null, '']), false);
+});

@@ -110,6 +110,14 @@ function currentDivisionName(division) {
   return band ? band.level.replace('/', '') : division;
 }
 
+// Does a set of league names use the old names? Only an old-only name tells (D3, D1/C2): "D2" and "D1"
+// are names in both schemes. Files that already use today's names (C1B2, C2, D1, D2) are left as they are.
+function usesOldDivisionNames(divisions) {
+  const current = new Set(BANDS.map((b) => flatName(b.level)));
+  const oldOnly = new Set(BANDS.filter((b) => b.formerly && !current.has(flatName(b.formerly))).map((b) => flatName(b.formerly)));
+  return divisions.some((d) => oldOnly.has(flatName(d)));
+}
+
 function levelLabel(level) {
   const band = BANDS.find((b) => b.level === level);
   return (band && band.name) || level;
@@ -125,5 +133,5 @@ function levelTier(level) {
 
 module.exports = {
   MAX_POINTS, STEP_NAMES, STEP_SHORT, BANDS, LEVELS, GRADES, BOUNDS,
-  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelForDivision, currentDivisionName, levelLabel, levelTier,
+  roundHalfUp, gradeByKey, gradeForPoints, levelForScore, levelIndex, isLevel, normalizeLevel, levelForDivision, currentDivisionName, usesOldDivisionNames, levelLabel, levelTier,
 };

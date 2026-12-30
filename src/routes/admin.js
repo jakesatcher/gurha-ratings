@@ -747,7 +747,13 @@ router.get('/import/sportsengine', async (req, res) => {
   }
   const localSeasons = await roster.listSeasons();
   const suggested = pending.parsed.suggestedSeasonName;
-  const match = localSeasons.find((s) => suggested && s.name.toLowerCase() === suggested.toLowerCase()) || null;
+  const words = (n) => String(n || '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const fileWords = new Set(words(suggested).filter((w) => w !== 'season'));
+  const fits = (sn) => { const w = words(sn).filter((x) => x !== 'season'); return w.length > 0 && w.every((x) => fileWords.has(x)); };
+  const match =
+    localSeasons.find((s) => suggested && s.name.toLowerCase() === suggested.toLowerCase()) ||
+    localSeasons.find((s) => s.is_current && !s.archived_at && fits(s.name)) ||
+    null;
 
   // Show how every row will be matched: existing person, same person as another row, or new.
   const rows = pending.parsed.teams.flatMap((t) =>
@@ -762,6 +768,50 @@ router.get('/import/sportsengine', async (req, res) => {
   counts.multiTeam = rows.length - counts.people - (counts.error || 0);
   res.render('admin/se-export', { title: 'Review SportsEngine export', pending, localSeasons, match, preview, counts, result: null });
 });
+
+// The file says which team(s) each person plays on now. Take them off the other teams in the season
+// (a player who changed teams isn't left on the old one too). Ratings belong to the player, so they all
+// stay. Teams from sheets that weren't imported are left alone. Returns { moved, emptied }.
+async function moveToFileTeams(c, seasonId, placed, skippedSheets) {
+  const keep = new Map(); // season_player_id → { player_id, teams: Set }
+  for (const pl of placed) {
+    if (!pl.team_id) continue;
+    if (!keep.has(pl.season_player_id)) keep.set(pl.season_player_id, { player_id: pl.player_id, teams: new Set() });
+    keep.get(pl.season_player_id).teams.add(pl.team_id);
+  }
+  if (!keep.size) return { moved: [], emptied: [] };
+  const strip = (n) => String(n || '').trim().toLowerCase().replace(/^[0-9]+\s+/, '');
+  const skippedIds = new Set(skippedSheets.map((t) => t.team_external_id).filter(Boolean));
+  const skippedNames = new Set(skippedSheets.map((t) => strip(t.team)));
+  const { rows } = await c.query(
+    `SELECT tr.id, tr.season_player_id, tr.team_id, t.name AS team, t.external_id, p.id AS player_id, p.first_name, p.last_name
+       FROM team_rosters tr JOIN teams t ON t.id = tr.team_id
+       JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id
+      WHERE sp.season_id = $1 AND tr.season_player_id = ANY($2::int[])`,
+    [seasonId, [...keep.keys()]]
+  );
+  const gone = rows.filter((r) => {
+    if (keep.get(r.season_player_id).teams.has(r.team_id)) return false;
+    return !(r.external_id && skippedIds.has(r.external_id)) && !skippedNames.has(strip(r.team));
+  });
+  if (!gone.length) return { moved: [], emptied: [] };
+  await c.query('DELETE FROM team_rosters WHERE id = ANY($1::int[])', [gone.map((r) => r.id)]);
+  const names = new Map((await c.query('SELECT id, name FROM teams WHERE id = ANY($1::int[])', [[...new Set(placed.map((p) => p.team_id).filter(Boolean))]])).rows.map((t) => [t.id, t.name]));
+  const moved = gone.map((r) => ({
+    player_id: r.player_id,
+    name: `${r.first_name} ${r.last_name}`,
+    from: r.team,
+    to: [...keep.get(r.season_player_id).teams].map((id) => names.get(id)).join(', '),
+  }));
+  const emptied = (
+    await c.query(
+      `SELECT t.id, t.name FROM teams t WHERE t.id = ANY($1::int[])
+          AND NOT EXISTS (SELECT 1 FROM team_rosters tr WHERE tr.team_id = t.id) ORDER BY lower(t.name)`,
+      [[...new Set(gone.map((r) => r.team_id))]]
+    )
+  ).rows;
+  return { moved, emptied };
+}
 
 router.post('/import/sportsengine/confirm', async (req, res) => {
   const pending = pendingExport(req);
@@ -804,25 +854,31 @@ router.post('/import/sportsengine/confirm', async (req, res) => {
       }
       await audit(req.user.id, 'season_created', 'season', season.id, { name: season.name, source: 'sportsengine_export' }, c);
     }
-    const total = { created: 0, updated: 0, skipped: 0, errors: [], matches: [], ambiguous: [] };
+    const total = { created: 0, updated: 0, skipped: 0, errors: [], matches: [], ambiguous: [], moved: [], emptied: [] };
     const seen = new Set(); // people already handled in this import (someone on two sheets counts once)
+    const placed = [];
+    // SportsEngine sent the old league names for a while (D3, D1/C2); newer files use today's names.
+    const oldNames = require('../lib/levels').usesOldDivisionNames(pending.parsed.teams.map((t) => t.division));
     for (const t of teams) {
-      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id, oldNames: true });
+      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id, oldNames });
       const rows = t.players.map((p) => ({ ...p, team: t.team, division: t.division, team_external_id: t.team_external_id }));
-      const r = await upsertPlayers(rows, 'sportsengine', season.id, c, { seen });
+      const r = await upsertPlayers(rows, 'sportsengine', season.id, c, { seen, oldNames });
       total.created += r.created;
       total.updated += r.updated;
       total.skipped += r.skipped;
       total.errors.push(...r.errors.map((e) => `${t.team}: ${e}`));
       total.matches.push(...r.matches.map((m) => ({ ...m, team: t.team })));
       total.ambiguous.push(...r.ambiguous.map((m) => ({ ...m, team: t.team })));
+      placed.push(...r.placed);
     }
+    if (req.body.move === 'on') Object.assign(total, await moveToFileTeams(c, season.id, placed, pending.parsed.teams.filter((t, i) => !picked.has(i))));
     await audit(req.user.id, 'sportsengine_export_import', 'season', season.id, {
       file: pending.filename,
       teams: teams.map((t) => t.team),
       created: total.created,
       updated: total.updated,
       skipped: total.skipped,
+      moved: total.moved.length,
     }, c);
     return total;
   });

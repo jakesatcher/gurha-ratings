@@ -284,6 +284,15 @@ Merging moves registration IDs, rosters, level overrides, ratings, appeals, rati
 
 After upload, the review page shows every row's match (**Existing**, **New**, **Same person** as another row in the file, or **New · review**) and how many people the roster rows add up to. You then pick the teams and the season to import into. Nothing is saved until you confirm, and the upload is discarded afterwards. Only the Excel 97–2003 `.xls` format is supported.
 
+Importing a new export over a season that already has rosters (for example one ported from the last season):
+
+- **Ratings are never changed or deleted.** They belong to the player, so they follow them to any team.
+- People not in the database are added as new players; people already in it (even unrostered this season) get a spot on the team the file lists.
+- **Move players to the teams in this file** (on by default): a player on a different team in this season is taken off it, so they aren't on both. People who aren't in the file, and teams on sheets you didn't select, are left alone. The result lists every move and any team left with no players.
+- A team whose SportsEngine number changed (`3 ACE LANDSCAPING` → `1 ACE LANDSCAPING`) is the same team when it's in the same league.
+- League names: files with an old-only name (`D3`, `D1/C2`) are translated to today's names; files already using today's names (`C1B2`, `C2`, `D1`, `D2`) are kept as they are.
+- If no season has the file's exact name, the current season is preselected when its name fits (`Winter` for `WINTER 2027`).
+
 ## Paper rating forms
 
 For raters who'd rather not create an account. **Admin → Paper forms** (or **Print paper form** on a team page):

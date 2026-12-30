@@ -142,6 +142,16 @@ async function findOrCreateTeam(client, seasonId, { name, division, external_id,
   if (!team) {
     team = (await client.query('SELECT * FROM teams WHERE season_id = $1 AND lower(name) = lower($2)', [seasonId, name])).rows[0];
   }
+  if (!team && division) {
+    // SportsEngine puts a schedule number in front of team names that can change between exports
+    // ("3 ACE LANDSCAPING" → "1 ACE LANDSCAPING"). Same name without it, in the same league = same team.
+    const { rows } = await client.query(
+      `SELECT * FROM teams WHERE season_id = $1 AND division = $2
+          AND regexp_replace(lower(trim(name)), '^[0-9]+\\s+', '') = regexp_replace(lower(trim($3)), '^[0-9]+\\s+', '')`,
+      [seasonId, division, name]
+    );
+    if (rows.length === 1) team = rows[0];
+  }
   if (!team) {
     return (
       await client.query('INSERT INTO teams (season_id, name, division, external_id) VALUES ($1, $2, $3, $4) RETURNING *', [

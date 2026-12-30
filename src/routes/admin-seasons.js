@@ -669,8 +669,9 @@ router.post('/sportsengine/import', async (req, res) => {
     const selectedTeams = teams.filter((t) => teamIds.includes(t.id));
     const result = await db.tx(async (c) => {
       // Create every selected team, even ones with no players yet.
-      for (const t of selectedTeams) await roster.findOrCreateTeam(c, season.id, { name: t.name, division: t.division, external_id: `se:${t.id}`, oldNames: true });
-      return upsertPlayers(players, 'sportsengine', season.id, c);
+      const oldNames = require('../lib/levels').usesOldDivisionNames(teams.map((t) => t.division));
+      for (const t of selectedTeams) await roster.findOrCreateTeam(c, season.id, { name: t.name, division: t.division, external_id: `se:${t.id}`, oldNames });
+      return upsertPlayers(players, 'sportsengine', season.id, c, { oldNames });
     });
     await audit(req.user.id, 'sportsengine_import', 'season', season.id, {
       se_season_id: seSeasonId,
