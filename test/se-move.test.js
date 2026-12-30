@@ -29,6 +29,8 @@ test('re-importing rosters keeps ratings, moves players, rosters the unrostered 
   const season = await h.db.one('SELECT * FROM seasons WHERE is_current');
   const earlier = await h.db.one(`INSERT INTO seasons (name, start_date) VALUES ('Summer', '2000-06-01') RETURNING *`);
   const oldPens = await h.db.one(`INSERT INTO teams (season_id, name, division, external_id) VALUES ($1, '3 TEST PENGUINS', 'C1B2', 'se:old1') RETURNING *`, [season.id]);
+  // An admin added the Bears by hand, without the number and in the wrong league
+  const handBears = await h.db.one(`INSERT INTO teams (season_id, name, division) VALUES ($1, 'Test Bears', 'C2') RETURNING *`, [season.id]);
   const mk = (f, l) => h.db.one('INSERT INTO players (first_name, last_name, name_key) VALUES ($1, $2, $3) RETURNING *', [f, l, nameKey(f, l)]);
   const put = async (sid, pid, tid) => {
     const sp = await h.db.one('INSERT INTO season_players (season_id, player_id) VALUES ($1, $2) ON CONFLICT (season_id, player_id) DO UPDATE SET updated_at = now() RETURNING id', [sid, pid]);
@@ -62,11 +64,14 @@ test('re-importing rosters keeps ratings, moves players, rosters the unrostered 
   const pens = await h.db.many('SELECT * FROM teams WHERE season_id = $1 AND name ILIKE $2', [season.id, '%penguins']);
   assert.deepStrictEqual(pens.map((t) => [t.id, t.name]), [[oldPens.id, '1 TEST PENGUINS']]);
   const spots = async (pid) => (await h.db.many(`${h.SPOTS} WHERE p.id = $1 AND sp.season_id = $2 ORDER BY t.name`, [pid, season.id])).map((r) => r.team);
-  assert.deepStrictEqual(await spots(bea.id), ['2 TEST BEARS'], 'moved, not on both teams');
+  assert.deepStrictEqual(await spots(bea.id), ['Test Bears'], 'moved, not on both teams');
+  // The hand-made team was matched (no "2 TEST BEARS" created), kept its name, and took the file's league (this season keeps the old names) and ID
+  const bears = await h.db.many('SELECT * FROM teams WHERE season_id = $1 AND name ILIKE $2', [season.id, '%bears']);
+  assert.deepStrictEqual(bears.map((t) => [t.id, t.name, t.division, t.external_id]), [[handBears.id, 'Test Bears', 'D3', 'se:90000002']]);
   assert.deepStrictEqual(await spots(stay.id), ['1 TEST PENGUINS'], 'people not in the file stay');
   assert.deepStrictEqual(await spots(fran.id), ['1 TEST PENGUINS'], 'unrostered player put on their team');
   assert.match(done.text, /1<\/strong> player moved to a new team \(ratings kept\)/);
-  assert.match(done.text, /Bea Defender<\/a>: 1 TEST PENGUINS → 2 TEST BEARS/);
+  assert.match(done.text, /Bea Defender<\/a>: 1 TEST PENGUINS → Test Bears/);
   // New people were created; existing ones matched by name
   assert.strictEqual((await h.db.one(`SELECT count(*)::int AS n FROM players WHERE last_name IN ('Defender', 'Forward')`)).n, 2);
   assert.ok(await h.db.one(`SELECT 1 FROM players WHERE last_name = 'Núñez'`));

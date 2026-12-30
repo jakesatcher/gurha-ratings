@@ -158,7 +158,7 @@ async function teamRoster(teamId) {
 
 // Finds or creates a team in a season, matching by external id then name. oldNames: the division
 // comes from SportsEngine (old level names); a season that uses today's names gets it converted.
-async function findOrCreateTeam(client, seasonId, { name, division, external_id, oldNames = false }) {
+async function findOrCreateTeam(client, seasonId, { name, division, external_id, oldNames = false, anyLeague = true }) {
   if (!name) return null;
   if (oldNames && division) {
     const { rows } = await client.query('SELECT division_names FROM seasons WHERE id = $1', [seasonId]);
@@ -171,15 +171,18 @@ async function findOrCreateTeam(client, seasonId, { name, division, external_id,
   if (!team) {
     team = (await client.query('SELECT * FROM teams WHERE season_id = $1 AND lower(name) = lower($2)', [seasonId, name])).rows[0];
   }
-  if (!team && division) {
+  if (!team) {
     // SportsEngine puts a schedule number in front of team names that can change between exports
-    // ("3 ACE LANDSCAPING" → "1 ACE LANDSCAPING"). Same name without it, in the same league = same team.
+    // ("3 ACE LANDSCAPING" → "1 ACE LANDSCAPING"), and admins may type the name without it ("Smoke Show").
+    // Same name without the number = same team: in the same league first, else (anyLeague) the only one
+    // in the season. Callers turn anyLeague off for names that are on more than one team in their file.
     const { rows } = await client.query(
-      `SELECT * FROM teams WHERE season_id = $1 AND division = $2
-          AND regexp_replace(lower(trim(name)), '^[0-9]+\\s+', '') = regexp_replace(lower(trim($3)), '^[0-9]+\\s+', '')`,
-      [seasonId, division, name]
+      `SELECT * FROM teams WHERE season_id = $1
+          AND regexp_replace(lower(trim(name)), '^[0-9]+\\s+', '') = regexp_replace(lower(trim($2)), '^[0-9]+\\s+', '')`,
+      [seasonId, name]
     );
-    if (rows.length === 1) team = rows[0];
+    const same = rows.filter((t) => division && t.division === division);
+    team = same.length === 1 ? same[0] : anyLeague && rows.length === 1 ? rows[0] : null;
   }
   if (!team) {
     return (
@@ -191,12 +194,17 @@ async function findOrCreateTeam(client, seasonId, { name, division, external_id,
       ])
     ).rows[0];
   }
-  if ((division && division !== team.division) || (external_id && !team.external_id) || name !== team.name) {
+  // Keep a name an admin typed ("Goons", "Smoke Show") when the file only differs by its number or capitals;
+  // take the file's name for SportsEngine-style names (all capitals) and for a real rename.
+  const bare = (n) => String(n || '').trim().toLowerCase().replace(/^[0-9]+\s+/, '');
+  const newName = bare(name) !== bare(team.name) || team.name === team.name.toUpperCase() ? name : team.name;
+  // SportsEngine team IDs change every season: store the file's, so later lookups find this team by it.
+  if ((division && division !== team.division) || (external_id && external_id !== team.external_id) || newName !== team.name) {
     team = (
       await client.query(
-        `UPDATE teams SET name = $1, division = coalesce($2, division), external_id = coalesce(external_id, $3), updated_at = now()
+        `UPDATE teams SET name = $1, division = coalesce($2, division), external_id = coalesce($3, external_id), updated_at = now()
           WHERE id = $4 RETURNING *`,
-        [name, division || null, external_id || null, team.id]
+        [newName, division || null, external_id || null, team.id]
       )
     ).rows[0];
   }

@@ -859,8 +859,12 @@ router.post('/import/sportsengine/confirm', async (req, res) => {
     const placed = [];
     // SportsEngine sent the old league names for a while (D3, D1/C2); newer files use today's names.
     const oldNames = require('../lib/levels').usesOldDivisionNames(pending.parsed.teams.map((t) => t.division));
+    // A name on two teams in the file (4 ODD PELICANS in C2, 7 ODD PELICANS in C1B2) only matches in its own league.
+    const bare = (n) => String(n || '').trim().toLowerCase().replace(/^[0-9]+\s+/, '');
+    const nameCount = new Map();
+    for (const t of pending.parsed.teams) nameCount.set(bare(t.team), (nameCount.get(bare(t.team)) || 0) + 1);
     for (const t of teams) {
-      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id, oldNames });
+      await roster.findOrCreateTeam(c, season.id, { name: t.team, division: t.division, external_id: t.team_external_id, oldNames, anyLeague: nameCount.get(bare(t.team)) === 1 });
       const rows = t.players.map((p) => ({ ...p, team: t.team, division: t.division, team_external_id: t.team_external_id }));
       const r = await upsertPlayers(rows, 'sportsengine', season.id, c, { seen, oldNames });
       total.created += r.created;
