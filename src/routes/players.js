@@ -52,8 +52,9 @@ function noSeason(req, res) {
 
 // Switch the season being viewed.
 router.post('/season', requireAuth, async (req, res) => {
-  const season = await db.one('SELECT id FROM seasons WHERE id = $1', [Number(req.body.season_id) || 0]);
-  if (season) req.session.seasonId = season.id;
+  const season = await db.one('SELECT id, archived_at FROM seasons WHERE id = $1', [Number(req.body.season_id) || 0]);
+  // Archived seasons are for admins only.
+  if (season && (!season.archived_at || req.user.role === 'admin')) req.session.seasonId = season.id;
   const back = String(req.body.return_to || '');
   // Player pages stay put; anything season-specific (forms, filters) goes back to its list.
   const safe = back.startsWith('/') && !back.startsWith('//') ? back.replace(/\/(rate|edit)$/, '').split('?')[0] : '/players';
@@ -334,6 +335,8 @@ router.get('/players/:id', requireAuth, async (req, res) => {
     r.display_name = showNames || r.rater_id === req.user.id ? r.rater_name : `Rater ${raterNo.get(r.rater_id)}`;
   });
   const history = await R.playerHistory(playerId);
+  // Archived seasons are for admins only.
+  if (req.user.role !== 'admin') history.seasons = history.seasons.filter((h) => !h.archived_at);
   res.render('players/show', {
     reviewClosedByName: entry && entry.review_closed_by ? ((await db.one('SELECT name FROM users WHERE id = $1', [entry.review_closed_by])) || {}).name : null,
     canAppeal: Boolean(

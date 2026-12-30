@@ -19,7 +19,11 @@ const router = express.Router();
 
 async function seasonFor(req) {
   const id = Number(req.query.season || (req.body && req.body.season_id));
-  if (Number.isInteger(id) && id > 0) return db.one('SELECT id, name FROM seasons WHERE id = $1', [id]);
+  if (Number.isInteger(id) && id > 0) {
+    const s = await db.one('SELECT id, name, archived_at FROM seasons WHERE id = $1', [id]);
+    // Archived seasons are for admins only.
+    if (s && (!s.archived_at || (req.user && req.user.role === 'admin'))) return s;
+  }
   return req.season || null;
 }
 

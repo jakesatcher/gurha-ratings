@@ -1882,8 +1882,11 @@ test('season rollover: bring in rosters with carried ratings, rules and captains
   const archived = await h.db.one('SELECT archived_at, ratings_open FROM seasons WHERE id = $1', [old.id]);
   assert.ok(archived.archived_at);
   assert.strictEqual(archived.ratings_open, false);
+  // Only admins can pick an archived season (marked archived); raters only see live seasons
   const picker = (await admin.get('/players')).text.match(/<select id="season-select"[\s\S]*?<\/select>/)[0];
-  assert.doesNotMatch(picker, new RegExp(`value="${old.id}"`));
+  assert.match(picker, new RegExp(`value="${old.id}"[^>]*>[^<]*\\(archived\\)`));
+  const raterPicker = (await rater.get('/players')).text.match(/<select id="season-select"[\s\S]*?<\/select>/)[0];
+  assert.doesNotMatch(raterPicker, new RegExp(`value="${old.id}"`));
   assert.match((await admin.get('/admin/seasons')).text, /Archived seasons \(1\)/);
   assert.match((await admin.get(`/players/${rolly.id}`)).text, new RegExp(old.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   const oldRating = await h.db.one('SELECT id FROM ratings WHERE season_id = $1 LIMIT 1', [old.id]);
@@ -2249,4 +2252,49 @@ test('ratings add up across seasons on the player and team pages', async () => {
   assert.match((await admin.get(`/teams/${team.id}`)).text, /7\.33/);
   const summaries = await R.summariesForPlayers([{ id: player.id }], a.id);
   assert.strictEqual(summaries.get(player.id).avgOverall, 5.5, 'Fall keeps its own rating');
+});
+
+test('archived seasons are admin-only: everyone else always sees the current season', async () => {
+  await h.createUser({ email: 'hide-admin@test.com', name: 'Hide Admin', role: 'admin' });
+  const pl = await h.createUser({ email: 'hide-player@test.com', name: 'Hide Player', role: 'player' });
+  const admin = await h.login(app, 'hide-admin@test.com');
+  const player = await h.login(app, pl.email);
+  const cur = await h.db.one('SELECT * FROM seasons WHERE is_current');
+  const old = await h.db.one(`INSERT INTO seasons (name, start_date) VALUES ('Hidden Fall', '1999-09-01') RETURNING *`);
+  const oldTeam = await h.db.one(`INSERT INTO teams (season_id, name, division) VALUES ($1, 'Hide Hawks', 'D2') RETURNING id`, [old.id]);
+  const lonely = await h.db.one(`INSERT INTO teams (season_id, name, division) VALUES ($1, 'Gone Geese', 'D2') RETURNING id`, [old.id]);
+  const curTeam = await h.db.one(`INSERT INTO teams (season_id, name, division) VALUES ($1, 'Hide Hawks', 'D2') RETURNING id`, [cur.id]);
+  const p = await h.db.one(`INSERT INTO players (first_name, last_name) VALUES ('Hidy', 'Hawk') RETURNING id`);
+  for (const [sid, tid] of [[old.id, oldTeam.id], [cur.id, curTeam.id]]) {
+    const sp = await h.db.one('INSERT INTO season_players (season_id, player_id) VALUES ($1, $2) RETURNING id', [sid, p.id]);
+    await h.db.query('INSERT INTO team_rosters (season_player_id, team_id) VALUES ($1, $2)', [sp.id, tid]);
+  }
+  // The player had picked the old season before it was archived
+  await h.post(player, '/season', { season_id: String(old.id), return_to: '/players' });
+  await h.post(admin, `/admin/seasons/${old.id}/archive`, {}, `/admin/seasons/${old.id}`);
+  assert.ok((await h.db.one('SELECT archived_at FROM seasons WHERE id = $1', [old.id])).archived_at);
+  const page = (await player.get('/players')).text;
+  assert.match(page, new RegExp(`<option value="${cur.id}" selected`), 'back on the current season');
+  assert.doesNotMatch(page.match(/<select id="season-select"[\s\S]*?<\/select>/)[0], new RegExp(`value="${old.id}"`));
+
+  // Links into the archived season go to the current one
+  let r = await player.get(`/teams/${oldTeam.id}`);
+  assert.strictEqual(r.status, 302);
+  assert.strictEqual(r.headers.location, `/teams/${curTeam.id}`);
+  r = await player.get(`/reports/teams?team=${oldTeam.id}`);
+  assert.strictEqual(r.headers.location, `/reports/teams?team=${curTeam.id}`);
+  assert.strictEqual((await player.get(`/teams/${lonely.id}`)).status, 404);
+  assert.strictEqual((await player.get(`/analytics?season=${old.id}`)).headers.location, '/analytics');
+  // Picking it is ignored; season history leaves it out
+  await h.post(player, '/season', { season_id: String(old.id), return_to: '/players' });
+  assert.match((await player.get('/players')).text, new RegExp(`<option value="${cur.id}" selected`));
+  const show = (await player.get(`/players/${p.id}`)).text;
+  assert.doesNotMatch(show.slice(show.indexOf('Season history')), /Hidden Fall/);
+
+  // Admins still see and open it
+  assert.match((await admin.get(`/players/${p.id}`)).text, /Hidden Fall/);
+  r = await admin.get(`/teams/${oldTeam.id}`);
+  assert.strictEqual(r.headers.location, `/teams/${oldTeam.id}`, 'admins follow the team into its season');
+  assert.match((await admin.get(`/teams/${oldTeam.id}`)).text, /Hide Hawks/);
+  await h.post(admin, '/season', { season_id: String(cur.id), return_to: '/players' });
 });

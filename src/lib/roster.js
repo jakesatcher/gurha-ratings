@@ -40,20 +40,36 @@ async function listSeasons() {
 }
 
 // Middleware: picks the season the signed-in user is viewing (session choice → current → newest).
+// Archived seasons are for admins only: everyone else always sees the current (or newest live) season,
+// and a remembered choice of an archived season is dropped.
 async function loadSeason(req, res, next) {
   req.season = null;
   res.locals.season = null;
   res.locals.seasons = [];
   if (!req.user) return next();
+  const admin = req.user.role === 'admin';
   const seasons = await listSeasons();
   const live = seasons.filter((s) => !s.archived_at);
-  const season =
-    seasons.find((s) => s.id === req.session.seasonId) || seasons.find((s) => s.is_current) || live[0] || seasons[0] || null;
+  let chosen = seasons.find((s) => s.id === req.session.seasonId) || null;
+  if (chosen && chosen.archived_at && !admin) {
+    delete req.session.seasonId;
+    chosen = null;
+  }
+  const season = chosen || live.find((s) => s.is_current) || live[0] || (admin ? seasons[0] : null) || null;
   req.season = season;
   res.locals.season = season;
-  // The season picker leaves archived seasons out (except the one being viewed).
-  res.locals.seasons = seasons.filter((s) => !s.archived_at || (season && s.id === season.id));
+  // Admins can pick archived seasons too (marked "archived"); everyone else only live ones.
+  res.locals.seasons = admin ? seasons : live;
   next();
+}
+
+// The same team (by name) in the current season, for links to a team in an archived season.
+async function currentTwin(team) {
+  return db.one(
+    `SELECT t.* FROM teams t JOIN seasons s ON s.id = t.season_id
+      WHERE s.is_current AND s.archived_at IS NULL AND lower(t.name) = lower($1) LIMIT 1`,
+    [team.name]
+  );
 }
 
 async function seasonPlayer(seasonId, playerId, client = db) {
@@ -185,6 +201,7 @@ async function upsertMembership(client, seasonPlayerId, { team_id, jersey_number
 }
 
 module.exports = {
+  currentTwin,
   ROSTER_SELECT,
   listSeasons,
   loadSeason,
