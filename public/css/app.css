@@ -840,6 +840,10 @@ html { scroll-padding-top: 1rem; }
 
 /* Team compliance with league rules; goalies */
 .tag-goalie { background: var(--info-bg); color: var(--info-text); border-color: transparent; }
+.tag-captain { background: var(--text, #111); color: var(--bg, #fff); border-color: transparent; font-weight: 700; min-width: 1.4em; text-align: center; }
+.cap-form { display: inline-flex; gap: .25rem; flex-wrap: wrap; }
+@media (max-width: 600px) { .cap-long { display: none; } }
+.report-controls .cap-long, .ctl-narrow .cap-long { display: none; }
 .compliance { margin: .6rem 0; padding: .55rem .8rem; border-radius: 8px; }
 .compliance.cp-ok { background: var(--ok-bg); color: var(--ok-text); }
 .compliance.cp-out { background: var(--err-bg); color: var(--err-text); }

@@ -211,6 +211,7 @@ router.get('/verify-email', async (req, res) => {
     [user.id]
   );
   await audit(user.id, 'email_verified', 'user', user.id);
+  await require('../lib/captain-marks').grantPendingCaptain(user.id).catch(() => null);
   req.flash('success', `Welcome, ${user.name}! Your player account is ready.`);
   req.session.mfaPending = null;
   await completeLogin(req, res, user);

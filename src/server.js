@@ -36,6 +36,7 @@ async function bootstrapAdmin() {
 async function main() {
   await migrate();
   await backfillNameKeys();
+  await require('./lib/captain-marks').backfillMarks();
   await bootstrapAdmin();
   for (const w of require('./lib/mailer').configWarnings()) console.warn(`[email] ${w}`);
   const app = createApp();

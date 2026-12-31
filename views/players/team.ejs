@@ -74,14 +74,14 @@
 <% } %>
 <ul class="player-list">
   <% regulars.forEach(function (p) { %>
-    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }), goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>
+    <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, captain: p.added_by ? undefined : p.team_captain, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }), goalie: goalieIds.has(p.id), flag: compliance.flags.get(p.id), topRating: rules ? rules.topRating : null, exceptionReason: exceptions.has(p.id) ? exceptions.get(p.id).reason : null }) %>
   <% }) %>
 </ul>
 <% if (subs.length) { %>
   <h2 class="section-title">Subs</h2>
   <ul class="player-list">
     <% subs.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }) }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, isSub: true, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, captain: p.added_by ? undefined : p.team_captain, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }) }) %>
     <% }) %>
   </ul>
 <% } %>
@@ -90,7 +90,7 @@
   <p class="small muted">Not on the roster, or not wearing their rostered number. These don't count toward the team Score.</p>
   <ul class="player-list">
     <% added.forEach(function (p) { %>
-      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }) }) %>
+      <%- include('../partials/player-row', { p: p, s: summaries.get(p.id), rated: mine.has(p.id), jersey: p.team_jersey, hideTeams: true, position: p.team_position, spot: spotFor(team.id, p, { position: p.team_position, isSub: p.team_is_sub, captain: p.added_by ? undefined : p.team_captain, exception: exceptions.get(p.id), back: `/teams/${team.id}#player-${p.id}` }) }) %>
     <% }) %>
   </ul>
 <% } %>
@@ -101,14 +101,22 @@
   <p class="small muted">Set each player's position with the dropdown: F Forward, D Defense, G Goalie. Goalies don't count toward the team's points, average or rules.</p>
 <% } %>
 
-<% if (currentUser.canRate || captains.length) { %>
+<% const capC = players.filter(function (p) { return p.team_captain === 'C'; }); const capA = players.filter(function (p) { return p.team_captain === 'A'; });
+   const nm = function (p) { return p.first_name + ' ' + p.last_name; }; %>
+<% if (currentUser.canRate || captains.length || capC.length || capA.length) { %>
 <section class="card" id="captain">
-  <h2>Team captain</h2>
+  <h2>Captains</h2>
+  <dl class="dl">
+    <dt>Captain <span class="tag tag-captain">C</span></dt><dd><%= capC.length ? capC.map(nm).join(', ') : 'None marked' %></dd>
+    <dt>Assistant captains <span class="tag tag-captain">A</span></dt><dd><%= capA.length ? capA.map(nm).join(', ') : 'None marked' %></dd>
+  </dl>
+  <% if (currentUser.canRate) { %><p class="small muted">Use <strong>Make captain</strong> or <strong>Make assistant captain</strong> next to a player. The captain's own player account (matched by name) can then add players to <%= team.name %> and edit their names and numbers, but not ratings. If they don't have an account yet, they get that access when they sign up with the same name.</p><% } %>
   <% if (captains.length) { %>
+    <h3 class="small">Accounts with captain access</h3>
     <ul class="list">
       <% captains.forEach(function (c) { %>
         <li><strong><%= c.name %></strong><% if (currentUser.canRate) { %> <span class="small muted"><%= c.email %></span>
-          <form method="post" action="/teams/<%= team.id %>/captain" class="inline" data-confirm="Remove <%= c.name %> as captain of <%= team.name %>?">
+          <form method="post" action="/teams/<%= team.id %>/captain" class="inline" data-confirm="Remove <%= c.name %>'s captain access to <%= team.name %>?">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <input type="hidden" name="action" value="remove">
             <input type="hidden" name="user_id" value="<%= c.id %>">
@@ -116,15 +124,17 @@
           </form><% } %></li>
       <% }) %>
     </ul>
-  <% } else { %><p class="muted small">No captain yet.</p><% } %>
+  <% } %>
   <% if (currentUser.canRate) { %>
-    <form method="post" action="/teams/<%= team.id %>/captain" class="inline-form">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <input type="hidden" name="action" value="add">
-      <input type="email" name="email" maxlength="200" required placeholder="Player's account email" aria-label="Captain's account email">
-      <button class="btn btn-small" type="submit">Make captain</button>
-    </form>
-    <p class="small muted">The player needs a player account first. Captains can add players to <%= team.name %> and edit their names and numbers, but not ratings.</p>
+    <details>
+      <summary class="small">Account name doesn't match the roster? Give captain access by email</summary>
+      <form method="post" action="/teams/<%= team.id %>/captain" class="inline-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="action" value="add">
+        <input type="email" name="email" maxlength="200" required placeholder="Player's account email" aria-label="Captain's account email">
+        <button class="btn btn-small" type="submit">Give captain access by email</button>
+      </form>
+    </details>
   <% } %>
 </section>
 <% } %>

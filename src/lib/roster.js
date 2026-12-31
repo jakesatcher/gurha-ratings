@@ -146,7 +146,7 @@ async function notOnRoster(seasonId, client = db) {
 // Players on one team, with that team's jersey number and sub flag (regulars first).
 async function teamRoster(teamId) {
   return db.many(
-    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub, tr.position AS team_position,
+    `SELECT r.*, tr.jersey_number AS team_jersey, tr.is_sub AS team_is_sub, tr.position AS team_position, tr.captain_role AS team_captain,
             (tr.source = 'copy' AND ${ROSTER_IMPORTED('r.season_id')}) AS not_on_roster
        FROM (${ROSTER_SELECT}) r
        JOIN team_rosters tr ON tr.season_player_id = r.season_player_id AND tr.team_id = $1

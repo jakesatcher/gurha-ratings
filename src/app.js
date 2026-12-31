@@ -130,19 +130,22 @@ function createApp() {
     // change the position (admins, raters, the team's captain), set exceptions (admins), and edit.
     res.locals.spotAccess = (teamId, playerId, back) => {
       const u = res.locals.currentUser;
-      if (!u || !teamId) return { canPos: false, canEx: false, editHref: null };
+      if (!u || !teamId) return { canPos: false, canEx: false, canCap: false, editHref: null };
       const admin = u.role === 'admin';
       const captain = Boolean(u.isCaptain && u.captain_team_id === teamId);
       const q = back ? `?back=${encodeURIComponent(back)}` : '';
       return {
         canPos: admin || Boolean(u.canRate) || captain,
         canEx: admin,
+        canCap: admin || Boolean(u.canRate),
         editHref: admin ? `/admin/players/${playerId}/edit${q}` : captain ? `/teams/${teamId}/roster/${playerId}/edit${q}` : null,
       };
     };
     // Locals for the spot-controls partial.
-    res.locals.spotFor = (teamId, p, { position = null, isSub = false, exception = null, back, label = null } = {}) => ({
+    res.locals.spotFor = (teamId, p, { position = null, isSub = false, exception = null, back, label = null, captain } = {}) => ({
       ...res.locals.spotAccess(teamId, p.id, back), teamId, p, position: position || null, isSub: Boolean(isSub),
+      // captain: the spot's mark ('C', 'A' or null); undefined = not known here, so no captain buttons.
+      captain: captain === undefined ? undefined : captain || null,
       exception: exception || null, back: back || res.locals.url, label,
     });
     res.locals.fmt = (n, d = 2) => (n === null || n === undefined ? '—' : Number(n).toFixed(d));

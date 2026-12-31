@@ -63,6 +63,7 @@ router.post('/teams/:id/captain', requireRater, async (req, res) => {
     const user = await db.one(`SELECT * FROM users WHERE id = $1 AND role = 'captain' AND captain_team_id = $2`, [Number(req.body.user_id) || 0, team.id]);
     if (user) {
       await db.query(`UPDATE users SET role = 'player', captain_team_id = NULL, updated_at = now() WHERE id = $1`, [user.id]);
+      await require('../lib/captain-marks').clearMarkForAccount(db, user, team.id);
       await audit(req.user.id, 'captain_removed', 'user', user.id, { team: team.name, team_id: team.id });
       req.flash('success', `${user.name} is no longer captain of ${team.name}.`);
     }
@@ -80,10 +81,22 @@ router.post('/teams/:id/captain', requireRater, async (req, res) => {
   }
   const previous = user.role === 'captain' && user.captain_team_id && user.captain_team_id !== team.id ? await db.one('SELECT name FROM teams WHERE id = $1', [user.captain_team_id]) : null;
   await db.query(`UPDATE users SET role = 'captain', captain_team_id = $1, updated_at = now() WHERE id = $2`, [team.id, user.id]);
+  await require('../lib/captain-marks').markFromAccount(db, user, team.id);
   await audit(req.user.id, 'captain_assigned', 'user', user.id, { team: team.name, team_id: team.id, previous_team: previous && previous.name });
   mailer.sendQuietly({ to: user.email, userId: user.id, ...emails.captainAssigned({ name: user.name, team: team.name, assignedBy: req.user.name }) });
   req.flash('success', `${user.name} is now captain of ${team.name}${previous ? ` (no longer captain of ${previous.name})` : ''}.`);
   res.redirect(back);
+});
+
+// Roster marks: Make captain / Make assistant captain / clear (raters and admins). A captain's own
+// player account (found by name) gets captain access, so no email lookup is needed.
+router.post('/teams/:id/roster/:pid/captain', requireRater, async (req, res) => {
+  const team = await loadTeam(req, res);
+  if (!team) return;
+  const mark = { C: 'C', A: 'A' }[req.body.mark] || null;
+  const out = await require('../lib/captain-marks').setMark(team, playerId(req), mark, req.user);
+  req.flash(out.error ? 'error' : 'success', out.error || out.message);
+  res.redirect(safeBack(req.body.back) || `/teams/${team.id}#player-${playerId(req)}`);
 });
 
 // ---------- Captains: add players, edit names and numbers ----------

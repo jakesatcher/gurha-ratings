@@ -214,6 +214,7 @@ router.post('/users/:id/:action', async (req, res) => {
         target.id,
       ]);
       mailer.sendQuietly({ to: target.email, userId: target.id, ...emails.accessApproved({ name: target.name, role }) });
+      if (role === 'player') await require('../lib/captain-marks').grantPendingCaptain(target.id).catch(() => null);
       req.flash('success', `${target.name} approved as ${{ admin: 'an admin', rater: 'a rater', player: 'a player', captain: 'a captain' }[role]}.`);
       break;
     }

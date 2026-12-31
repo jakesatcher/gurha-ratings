@@ -34,5 +34,14 @@
       </form>
     </details>
   <% } %>
+  <% if (locals.canCap && locals.captain !== undefined) { %>
+    <form method="post" action="/teams/<%= teamId %>/roster/<%= p.id %>/captain" class="inline cap-form">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="back" value="<%= back %>">
+      <% if (captain === 'C') { %><button class="btn btn-small ex-on" type="submit" name="mark" value="" title="<%= who %> is captain (click to remove)">✓ Captain</button>
+      <% } else { %><button class="btn btn-small" type="submit" name="mark" value="C" title="Make <%= who %> the team captain">Make captain</button><% } %>
+      <% if (captain === 'A') { %><button class="btn btn-small ex-on" type="submit" name="mark" value="" title="<%= who %> is an assistant captain (click to remove)">✓ Assistant</button>
+      <% } else { %><button class="btn btn-small" type="submit" name="mark" value="A" title="Make <%= who %> an assistant captain">Make assistant<span class="cap-long"> captain</span></button><% } %>
+    </form>
+  <% } %>
   <% if (locals.editHref) { %><a class="btn btn-small" href="<%= editHref %>">Edit</a><% } %>
 </span>

@@ -2298,3 +2298,57 @@ test('archived seasons are admin-only: everyone else always sees the current sea
   assert.match((await admin.get(`/teams/${oldTeam.id}`)).text, /Hide Hawks/);
   await h.post(admin, '/season', { season_id: String(cur.id), return_to: '/players' });
 });
+
+test('captain marks: Make captain / assistant on the roster, with captain access by name and no email', async () => {
+  await h.createUser({ email: 'mk-admin@test.com', name: 'Mk Admin', role: 'admin' });
+  const admin = await h.login(app, 'mk-admin@test.com');
+  for (const [f, l] of [['Carla', 'Capitano'], ['Andy', 'Assist'], ['Nate', 'Newcap'], ['Pete', 'Plain']]) {
+    await h.post(admin, '/admin/players', { first_name: f, last_name: l, team: 'Mark Team', division: 'C2' }, '/admin/players/new');
+  }
+  const team = await h.db.one(`SELECT id, season_id FROM teams WHERE name = 'Mark Team'`);
+  const id = async (l) => (await h.db.one('SELECT id FROM players WHERE last_name = $1', [l])).id;
+  const [carla, andy, nate, pete] = [await id('Capitano'), await id('Assist'), await id('Newcap'), await id('Plain')];
+  const acct = await h.createUser({ email: 'carla@test.com', name: 'Carla Capitano', role: 'player' });
+  await h.createUser({ email: 'mk-rater@test.com', name: 'Mk Rater' });
+  const rater = await h.login(app, 'mk-rater@test.com');
+  const pl = await h.login(app, 'carla@test.com');
+
+  // Raters see the buttons; players don't, and can't use them
+  const page = (await rater.get(`/teams/${team.id}`)).text;
+  assert.match(page, /value="C" title="Make Carla Capitano the team captain">Make captain/);
+  assert.match(page, /Make assistant<span class="cap-long"> captain/);
+  assert.doesNotMatch((await pl.get(`/teams/${team.id}`)).text, /Make assistant/);
+  assert.strictEqual((await h.post(pl, `/teams/${team.id}/roster/${pete}/captain`, { mark: 'C' })).status, 403);
+
+  // Make captain: marked C, and her account (found by name) gets captain access + an email
+  const r = await h.post(rater, `/teams/${team.id}/roster/${carla}/captain`, { mark: 'C', back: `/teams/${team.id}` }, `/teams/${team.id}`);
+  assert.strictEqual(r.headers.location, `/teams/${team.id}`);
+  let u = await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [acct.id]);
+  assert.deepStrictEqual([u.role, u.captain_team_id], ['captain', team.id]);
+  assert.ok(h.mailer.outbox.some((m) => m.to === 'carla@test.com' && /captain of Mark Team/.test(m.subject)));
+  await h.post(rater, `/teams/${team.id}/roster/${andy}/captain`, { mark: 'A' }, `/teams/${team.id}`);
+  const view = (await admin.get(`/teams/${team.id}`)).text;
+  assert.match(view, /Capitano, Carla <span class="tag tag-captain" title="Captain">C<\/span>/);
+  assert.match(view, /Assist, Andy <span class="tag tag-captain" title="Assistant captain">A<\/span>/);
+  assert.match(view, /✓ Captain/);
+  assert.match(view, /<dt>Captain <span class="tag tag-captain">C<\/span><\/dt><dd>Carla Capitano<\/dd>/);
+  assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /Carla Capitano<\/a> <span class="tag tag-captain" title="Captain">C</);
+  assert.strictEqual((await h.db.one(`SELECT role FROM users WHERE email = 'mk-rater@test.com'`)).role, 'rater', 'assistants: roster mark only');
+
+  // A new captain replaces the old one, who loses captain access. Nate has no account yet…
+  await h.post(admin, `/teams/${team.id}/roster/${nate}/captain`, { mark: 'C' }, `/teams/${team.id}`);
+  const marks = await h.db.many(`SELECT sp.player_id, tr.captain_role FROM team_rosters tr JOIN season_players sp ON sp.id = tr.season_player_id WHERE tr.team_id = $1 AND tr.captain_role IS NOT NULL ORDER BY 1`, [team.id]);
+  assert.deepStrictEqual(marks.map((m) => [m.player_id, m.captain_role]), [[andy, 'A'], [nate, 'C']].sort((a, b) => a[0] - b[0]));
+  u = await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [acct.id]);
+  assert.deepStrictEqual([u.role, u.captain_team_id], ['player', null]);
+  // …so he gets captain access when his player account is approved
+  const nateAcct = await h.createUser({ email: 'nate@test.com', name: 'Nate Newcap', role: 'player', status: 'pending' });
+  await h.post(admin, `/admin/users/${nateAcct.id}/approve-player`, {}, '/admin/users');
+  u = await h.db.one('SELECT status, role, captain_team_id FROM users WHERE id = $1', [nateAcct.id]);
+  assert.deepStrictEqual([u.status, u.role, u.captain_team_id], ['approved', 'captain', team.id]);
+
+  // Clicking ✓ clears the mark (and the account's access)
+  await h.post(admin, `/teams/${team.id}/roster/${nate}/captain`, { mark: '' }, `/teams/${team.id}`);
+  assert.strictEqual((await h.db.one('SELECT role FROM users WHERE id = $1', [nateAcct.id])).role, 'player');
+  assert.strictEqual((await h.db.one(`SELECT count(*)::int AS n FROM team_rosters WHERE team_id = $1 AND captain_role = 'C'`, [team.id])).n, 0);
+});
