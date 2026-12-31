@@ -2326,14 +2326,18 @@ test('captain marks: Make captain / assistant on the roster, with captain access
   let u = await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [acct.id]);
   assert.deepStrictEqual([u.role, u.captain_team_id], ['captain', team.id]);
   assert.ok(h.mailer.outbox.some((m) => m.to === 'carla@test.com' && /captain of Mark Team/.test(m.subject)));
+  const andyAcct = await h.createUser({ email: 'andy@test.com', name: 'Andy Assist', role: 'player' });
   await h.post(rater, `/teams/${team.id}/roster/${andy}/captain`, { mark: 'A' }, `/teams/${team.id}`);
+  u = await h.db.one('SELECT role, captain_team_id FROM users WHERE id = $1', [andyAcct.id]);
+  assert.deepStrictEqual([u.role, u.captain_team_id], ['captain', team.id], 'assistants get captain access too');
+  const andyAgent = await h.login(app, 'andy@test.com');
+  assert.strictEqual((await andyAgent.get(`/teams/${team.id}/roster/new`)).status, 200, 'and can manage the roster');
   const view = (await admin.get(`/teams/${team.id}`)).text;
   assert.match(view, /Capitano, Carla <span class="tag tag-captain" title="Captain">C<\/span>/);
   assert.match(view, /Assist, Andy <span class="tag tag-captain" title="Assistant captain">A<\/span>/);
   assert.match(view, /✓ Captain/);
   assert.match(view, /<dt>Captain <span class="tag tag-captain">C<\/span><\/dt><dd>Carla Capitano<\/dd>/);
   assert.match((await admin.get(`/reports/teams?team=${team.id}`)).text, /Carla Capitano<\/a> <span class="tag tag-captain" title="Captain">C</);
-  assert.strictEqual((await h.db.one(`SELECT role FROM users WHERE email = 'mk-rater@test.com'`)).role, 'rater', 'assistants: roster mark only');
 
   // A new captain replaces the old one, who loses captain access. Nate has no account yet…
   await h.post(admin, `/teams/${team.id}/roster/${nate}/captain`, { mark: 'C' }, `/teams/${team.id}`);
@@ -2351,4 +2355,9 @@ test('captain marks: Make captain / assistant on the roster, with captain access
   await h.post(admin, `/teams/${team.id}/roster/${nate}/captain`, { mark: '' }, `/teams/${team.id}`);
   assert.strictEqual((await h.db.one('SELECT role FROM users WHERE id = $1', [nateAcct.id])).role, 'player');
   assert.strictEqual((await h.db.one(`SELECT count(*)::int AS n FROM team_rosters WHERE team_id = $1 AND captain_role = 'C'`, [team.id])).n, 0);
+  // Switching A → C keeps access; clearing the mark ends it
+  await h.post(admin, `/teams/${team.id}/roster/${andy}/captain`, { mark: 'C' }, `/teams/${team.id}`);
+  assert.strictEqual((await h.db.one('SELECT role FROM users WHERE id = $1', [andyAcct.id])).role, 'captain');
+  await h.post(admin, `/teams/${team.id}/roster/${andy}/captain`, { mark: '' }, `/teams/${team.id}`);
+  assert.strictEqual((await h.db.one('SELECT role FROM users WHERE id = $1', [andyAcct.id])).role, 'player');
 });

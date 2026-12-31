@@ -110,7 +110,7 @@
     <dt>Captain <span class="tag tag-captain">C</span></dt><dd><%= capC.length ? capC.map(nm).join(', ') : 'None marked' %></dd>
     <dt>Assistant captains <span class="tag tag-captain">A</span></dt><dd><%= capA.length ? capA.map(nm).join(', ') : 'None marked' %></dd>
   </dl>
-  <% if (currentUser.canRate) { %><p class="small muted">Use <strong>Make captain</strong> or <strong>Make assistant captain</strong> next to a player. The captain's own player account (matched by name) can then add players to <%= team.name %> and edit their names and numbers, but not ratings. If they don't have an account yet, they get that access when they sign up with the same name.</p><% } %>
+  <% if (currentUser.canRate) { %><p class="small muted">Use <strong>Make captain</strong> or <strong>Make assistant captain</strong> next to a player. Captains' and assistant captains' own player accounts (matched by name) can then add players to <%= team.name %> and edit their names and numbers, but not ratings. If they don't have an account yet, they get that access when they sign up with the same name.</p><% } %>
   <% if (captains.length) { %>
     <h3 class="small">Accounts with captain access</h3>
     <ul class="list">

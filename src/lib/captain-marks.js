@@ -3,7 +3,7 @@
 // Captain marks on rosters (C = captain, A = assistant captain), and the captain *account* that goes
 // with a C: the player's own sign-in, found by name, gets captain access to the team (add players, edit
 // names and numbers). No email lookup needed. If the player has no account yet, they get access when
-// their player account is approved. Assistant captains are marked on the roster only.
+// their player account is approved. Assistant captains (A) get the same access as the captain.
 const db = require('../db');
 const { buildMatcher } = require('./user-match');
 const { audit } = require('./audit');
@@ -68,11 +68,12 @@ async function setMark(team, playerId, mark, actor) {
         notes.push(`${old.first_name} ${old.last_name} is no longer captain.`);
       }
     }
-    if (spot.captain_role === 'C') await revoke(c, spot, team, actor.id);
+    // Losing the mark (not switching C ↔ A) ends the account's captain access.
+    if (spot.captain_role && !mark) await revoke(c, spot, team, actor.id);
     await c.query('UPDATE team_rosters SET captain_role = $1, updated_at = now() WHERE id = $2', [mark, spot.id]);
     await audit(actor.id, 'captain_mark_set', 'team', team.id, { player_id: spot.player_id, mark, previous: spot.captain_role }, c);
     let message = mark === 'C' ? `${who} is now captain of ${team.name}.` : mark === 'A' ? `${who} is now an assistant captain of ${team.name}.` : `${who} is no longer ${spot.captain_role === 'C' ? 'captain' : 'an assistant captain'} of ${team.name}.`;
-    if (mark === 'C') {
+    if (mark) {
       const accounts = await accountsFor(c, spot);
       if (accounts.length === 1) {
         const g = await grant(c, accounts[0], team, actor.id, actor.name);
@@ -87,8 +88,8 @@ async function setMark(team, playerId, mark, actor) {
   });
 }
 
-// A newly approved player account: if a team in the current season has this person marked as captain
-// (and no other account already captains it), give the account captain access.
+// A newly approved player account: if a team in the current season has this person marked captain or
+// assistant captain, give the account captain access to that team.
 async function grantPendingCaptain(userId) {
   const user = await db.one(`SELECT id, name, email, role, captain_team_id, status FROM users WHERE id = $1`, [userId]);
   if (!user || user.status !== 'approved' || user.role !== 'player') return null;
@@ -96,8 +97,7 @@ async function grantPendingCaptain(userId) {
     `SELECT t.id, t.name, p.id AS player_id, p.first_name, p.last_name, p.name_key
        FROM team_rosters tr JOIN teams t ON t.id = tr.team_id JOIN seasons s ON s.id = t.season_id AND s.is_current
        JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id
-      WHERE tr.captain_role = 'C'
-        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.role = 'captain' AND u.captain_team_id = t.id)`
+      WHERE tr.captain_role IN ('C', 'A')`
   );
   const mine = spots.filter((s) => buildMatcher([s])(user.name).status === 'match');
   if (mine.length !== 1) return null;
@@ -105,7 +105,7 @@ async function grantPendingCaptain(userId) {
 }
 
 // Captain accounts given by email (before roster marks existed, or for a name that differs): mark the
-// team's matching player C when the team has no captain marked yet. Safe to run on every start.
+// team's matching player (C if the team has no captain marked yet, else A). Safe to run on every start.
 async function backfillMarks() {
   const caps = await db.many(`SELECT id, name, captain_team_id FROM users WHERE role = 'captain' AND captain_team_id IS NOT NULL`);
   for (const u of caps) await markFromAccount(db, u, u.captain_team_id);
@@ -113,24 +113,24 @@ async function backfillMarks() {
 
 async function markFromAccount(client, user, teamId) {
   const has = (await client.query(`SELECT 1 FROM team_rosters WHERE team_id = $1 AND captain_role = 'C'`, [teamId])).rows[0];
-  if (has) return;
   const players = (await client.query(
     `SELECT tr.id, p.id AS pid, p.first_name, p.last_name, p.name_key FROM team_rosters tr
        JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id WHERE tr.team_id = $1`,
     [teamId]
   )).rows.map((r) => ({ ...r, id: r.id }));
   const m = buildMatcher(players)(user.name);
+  // Marked C when the team has no captain yet, else A; a player who already has a mark keeps it.
   if (m.status === 'match' && m.players.length === 1) {
-    await client.query(`UPDATE team_rosters SET captain_role = 'C', updated_at = now() WHERE id = $1`, [m.players[0].id]);
+    await client.query(`UPDATE team_rosters SET captain_role = $2, updated_at = now() WHERE id = $1 AND captain_role IS NULL`, [m.players[0].id, has ? 'A' : 'C']);
   }
 }
 
-// An account's captain access was removed by email: clear the matching player's C on that team.
+// An account's captain access was removed by email: clear the matching player's C or A on that team.
 async function clearMarkForAccount(client, user, teamId) {
   const rows = (await client.query(
     `SELECT tr.id, p.first_name, p.last_name, p.name_key FROM team_rosters tr
        JOIN season_players sp ON sp.id = tr.season_player_id JOIN players p ON p.id = sp.player_id
-      WHERE tr.team_id = $1 AND tr.captain_role = 'C'`,
+      WHERE tr.team_id = $1 AND tr.captain_role IS NOT NULL`,
     [teamId]
   )).rows;
   const m = buildMatcher(rows)(user.name);
