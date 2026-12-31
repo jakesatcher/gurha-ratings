@@ -1,0 +1,111 @@
+<%- include('../partials/head') %>
+<h1>Registrations vs rosters</h1>
+<%- include('_nav') %>
+<% const escapeHtml = function (v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+   const P = pending.parsed; const C = cmp.changes;
+   const hex = function (k) { return Buffer.from(k).toString('hex'); };
+   const roleTag = function (r) { return r === 'G' ? '<span class="tag tag-goalie">Goalie</span>' : ''; };
+   const pending_ = C.create.length + C.add.length + C.goalie.length; %>
+
+<section class="card">
+  <p class="small muted wrap"><%= pending.filename %> · compared with <strong><%= regSeasonName %></strong></p>
+  <dl class="dl">
+    <dt>Report</dt><dd><strong><%= P.rowCount %></strong> rows → <strong><%= P.people.length %></strong> people, <strong><%= P.registrations %></strong> registrations (<%= P.divisions.join(', ') %>)<% if (cmp.multiTeam) { %> · <%= cmp.multiTeam %> registered on more than one team<% } %></dd>
+    <dt>In sync</dt><dd><span class="tag tag-approved"><%= cmp.ok.length %> on their roster</span></dd>
+    <dt>To review</dt><dd>
+      <span class="tag"><%= C.create.length %> new player<%= C.create.length === 1 ? '' : 's' %></span>
+      <span class="tag"><%= C.add.length %> not on their team's roster</span>
+      <span class="tag tag-goalie"><%= C.goalie.length %> goalie<%= C.goalie.length === 1 ? '' : 's' %> to mark</span>
+      <% if (C.skater.length) { %><span class="tag tag-warn"><%= C.skater.length %> marked goalie, registered as player</span><% } %>
+      <span class="tag tag-warn"><%= C.unregistered.length %> on a roster, not registered</span>
+      <% if (cmp.freeAgents.length) { %><span class="tag"><%= cmp.freeAgents.length %> free agent<%= cmp.freeAgents.length === 1 ? '' : 's' %></span><% } %>
+    </dd>
+  </dl>
+  <% if (P.problems.length) { %>
+    <details class="alert alert-warn"><summary><%= P.problems.length %> row<%= P.problems.length === 1 ? ' needs' : 's need' %> attention</summary>
+      <ul class="small"><% P.problems.forEach(function (m) { %><li><%= m %></li><% }) %></ul></details>
+  <% } %>
+  <% if (cmp.unmapped.length) { %><div class="alert alert-warn"><strong><%= cmp.unmapped.length %></strong> registration<%= cmp.unmapped.length === 1 ? ' is' : 's are' %> for a team that isn't matched yet. Pick the team below.</div><% } %>
+  <% if (cmp.ambiguous.length) { %><div class="alert alert-warn small">Several players share the name<%= cmp.ambiguous.length === 1 ? '' : 's' %> <%= cmp.ambiguous.map(function (a) { return a.name; }).join(', ') %> and none has the same date of birth, so they're treated as new. Check <a href="/admin/duplicates">possible duplicates</a> after applying.</div><% } %>
+</section>
+
+<section class="card" id="teams">
+  <h2>Teams</h2>
+  <p class="small muted">How the report's team names match <%= regSeasonName %>'s teams. Your picks are saved for this season, so the next upload matches on its own.</p>
+  <form method="post" action="/admin/import/registrations/teams" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="table-wrap"><table class="table compact">
+      <thead><tr><th>League</th><th>In the report</th><th class="num">Registered</th><th>Team</th><th></th></tr></thead>
+      <tbody><% P.labels.filter(function (l) { return !l.freeAgent; }).forEach(function (l) { const k = l.division + '|' + l.label; const r = cmp.map.get(k) || {}; %>
+        <tr><td><%= l.division %></td><td><%= l.label %></td><td class="num"><%= l.count %><%= l.goalies ? ` (${l.goalies} G)` : '' %></td>
+          <td><select name="team_<%= hex(k) %>" aria-label="Team for <%= l.label %> (<%= l.division %>)">
+            <option value="">— Not matched —</option>
+            <% cmp.teams.forEach(function (t) { %><option value="<%= t.id %>" <%= r.team && r.team.id === t.id ? 'selected' : '' %>><%= t.name %><%= t.division ? ` (${t.division})` : '' %></option><% }) %>
+          </select></td>
+          <td class="small"><% if (r.how === 'saved') { %><span class="tag tag-approved">Saved</span><% } else if (r.how === 'auto') { %><span class="tag">Auto</span><% } else if (r.how === 'roster') { %><span class="tag tag-pending" title="<%= r.share %> of these registered players are on this team's roster">By roster (<%= r.share %>)</span><% } else { %><span class="tag tag-warn">Pick a team</span><% } %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+    <div class="actions"><button class="btn" type="submit">Save team matches</button></div>
+  </form>
+</section>
+
+<form method="post" action="/admin/import/registrations/apply" class="stack" id="changes">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% const section = function (key, title, help, items, checked, line) { if (!items.length) return; %>
+    <section class="card" data-check-scope>
+      <h2><%= title %> (<%= items.length %>)</h2>
+      <p class="small muted"><%- help %></p>
+      <label class="check"><input type="checkbox" data-check-all="change" <%= checked ? 'checked' : '' %>> Select all</label>
+      <ul class="list check-list">
+        <% items.forEach(function (it) { %><li><label class="check"><input type="checkbox" name="change" value="<%= it.id %>" <%= checked ? 'checked' : '' %>> <%- line(it) %></label></li><% }) %>
+      </ul>
+    </section>
+  <% }; %>
+  <% const link = function (it) { return it.player_id ? `<a href="/players/${it.player_id}">${escapeHtml(it.name)}</a>` : `<strong>${escapeHtml(it.name)}</strong>`; };
+     const teamLink = function (it) { return `<a href="/teams/${it.team_id}">${escapeHtml(it.team)}</a>`; }; %>
+  <% section('create', 'New players', 'Registered, but not in the database yet. They are added as new players on the team they registered for (as goalie when they registered as one).', C.create, true,
+       function (it) { return `${link(it)} → ${teamLink(it)} ${roleTag(it.role)}`; }); %>
+  <% section('add', 'Registered, not on the roster', 'Already in the database (their ratings come with them), but not on the team they registered for. Adds them to it; other teams they play on are kept.', C.add, true,
+       function (it) { return `${link(it)} → ${teamLink(it)} ${roleTag(it.role)} <span class="muted small">matched by ${escapeHtml(it.how || '')}</span>`; }); %>
+  <% section('goalie', 'Goalies', 'Registered as goalie: their position on that team is set to G (goalies don\'t count toward the team\'s points, average or rules).', C.goalie, true,
+       function (it) { return `${link(it)} · ${teamLink(it)}`; }); %>
+  <% section('skater', 'Marked goalie, registered as a player', 'Clears the G on that team (position becomes blank; set F or D on the team page).', C.skater, false,
+       function (it) { return `${link(it)} · ${teamLink(it)}`; }); %>
+  <% section('unregistered', 'On a roster, not registered', 'On the team in ' + escapeHtml(regSeasonName) + ', but not registered for it in this report. Leave them if they\'re still playing (e.g. a late registration); tick to take them off the team. They stay in the database with all their ratings.', C.unregistered, false,
+       function (it) { return `<a href="/players/${it.player_id}">${escapeHtml(it.name)}</a> · ${teamLink(it)}${it.goalie ? ' <span class="tag tag-goalie">Goalie</span>' : ''}`; }); %>
+  <% if (C.create.length || C.add.length || C.goalie.length || C.skater.length || C.unregistered.length) { %>
+    <p class="small muted">Registered players already on their team who were carried over from last season are confirmed on the roster when you apply (their <span class="tag tag-warn">Not on current roster</span> flag goes away).</p>
+    <div class="actions">
+      <button class="btn btn-primary" type="submit">Apply selected changes</button>
+      <button class="btn" type="submit" formaction="/admin/import/registrations/cancel" formnovalidate>Close report</button>
+    </div>
+  <% } else { %>
+    <div class="alert alert-success">Rosters match the report: every registered player is on their team<%= cmp.ok.some(function (o) { return o.role === 'G'; }) ? ', with goalies marked' : '' %>.</div>
+    <div class="actions"><button class="btn" type="submit" formaction="/admin/import/registrations/cancel" formnovalidate>Close report</button></div>
+  <% } %>
+</form>
+
+<section class="card" id="by-team">
+  <h2>By team</h2>
+  <div class="table-wrap"><table class="table compact">
+    <thead><tr><th>Team</th><th>League</th><th class="num">Registered</th><th class="num">On roster</th><th class="num">Goalies registered</th></tr></thead>
+    <tbody><% cmp.perTeam.forEach(function (t) { %>
+      <tr><td><a href="/teams/<%= t.team.id %>"><%= t.team.name %></a></td><td><%= t.team.division || '' %></td><td class="num"><%= t.registered %></td><td class="num"><%= t.onRoster %></td><td class="num"><%= t.goalies %></td></tr>
+    <% }) %></tbody>
+  </table></div>
+</section>
+
+<% if (cmp.freeAgents.length) { %>
+<section class="card" id="free-agents">
+  <h2>Free agents (<%= cmp.freeAgents.length %>)</h2>
+  <p class="small muted">Registered without a team. Add them to a team from the team page (+ Add player) once they're placed.</p>
+  <div class="table-wrap"><table class="table compact">
+    <thead><tr><th>Player</th><th>League</th><th>Role</th><th>Teams now</th></tr></thead>
+    <tbody><% cmp.freeAgents.forEach(function (f) { %>
+      <tr><td><% if (f.player_id) { %><a href="/players/<%= f.player_id %>"><%= f.name %></a><% } else { %><%= f.name %> <span class="tag">New</span><% } %></td>
+        <td><%= f.division %></td><td><%= f.role === 'G' ? 'Goalie' : 'Player' %></td><td class="small"><%= f.teamsNow.join(', ') %></td></tr>
+    <% }) %></tbody>
+  </table></div>
+</section>
+<% } %>
+<%- include('../partials/foot') %>

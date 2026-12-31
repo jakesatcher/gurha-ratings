@@ -25,6 +25,20 @@
   </details>
 </section>
 
+<section class="card" id="registrations">
+  <h2>SportsEngine registration report (.csv)</h2>
+  <p>Upload the registrations report exported from SportsEngine. It's compared with the rosters of <strong><%= season ? season.name : 'the selected season' %></strong>: who's registered but not on a roster, who's on a roster but not registered, new players, and goalies. You pick what to change; nothing is saved until you apply it. Upload a fresh report any time to check again.</p>
+  <form method="post" action="/admin/import/registrations" enctype="multipart/form-data" class="inline-form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="file" name="file" accept=".csv,text/csv" required aria-label="SportsEngine registration report">
+    <button class="btn btn-primary" type="submit">Upload &amp; compare</button>
+  </form>
+  <details class="small">
+    <summary>Expected format</summary>
+    <p>One row per registration: <code>athlete_1_first_name</code>, <code>athlete_1_last_name</code>, <code>athlete_1_dob</code>, then for each division a <code>D2 Teams</code>-style column (the team, or a free-agent answer) followed by that division's <code>… Player or Goalie</code> columns. Other columns (emails, order details) are ignored and not stored.</p>
+  </details>
+</section>
+
 <div class="grid-2">
   <section class="card">
     <h2>Upload CSV or JSON</h2>

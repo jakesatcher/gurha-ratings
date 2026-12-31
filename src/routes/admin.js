@@ -725,6 +725,102 @@ function pendingExport(req) {
   return p;
 }
 
+// ---------- SportsEngine registration report (CSV): compare with rosters, mark goalies ----------
+// Upload → review against the selected season's rosters → tick changes → apply. The upload stays in the
+// session (for the TTL) so the review can be redone after each change; team picks are saved per season.
+const REG = require('../lib/registrations');
+function pendingRegs(req) {
+  const p = req.session.seRegs;
+  if (!p || Date.now() - p.at > SE_EXPORT_TTL_MS) {
+    delete req.session.seRegs;
+    return null;
+  }
+  return p;
+}
+function regSeason(req, res) {
+  if (!req.season) {
+    req.flash('error', 'Create a season first.');
+    res.redirect('/admin/import');
+    return null;
+  }
+  if (req.season.archived_at) {
+    req.flash('error', `${req.season.name} is archived. Pick the current season at the top, then upload again.`);
+    res.redirect('/admin/import');
+    return null;
+  }
+  return req.season;
+}
+
+router.post('/import/registrations', upload.single('file'), verifyCsrf, async (req, res) => {
+  if (!req.file) {
+    req.flash('error', 'Choose the SportsEngine registration report (.csv) to upload.');
+    return res.redirect('/admin/import');
+  }
+  try {
+    const parsed = REG.parseRegistrations(req.file.buffer);
+    req.session.seRegs = { filename: String(req.file.originalname || 'registrations.csv').slice(0, 200), at: Date.now(), parsed };
+  } catch (err) {
+    req.flash('error', `Could not read the registration report: ${err.message}`);
+    return res.redirect('/admin/import');
+  }
+  res.redirect('/admin/import/registrations');
+});
+
+router.get('/import/registrations', async (req, res) => {
+  const pending = pendingRegs(req);
+  if (!pending) {
+    req.flash('info', 'Upload a SportsEngine registration report to start.');
+    return res.redirect('/admin/import');
+  }
+  const season = regSeason(req, res);
+  if (!season) return;
+  const cmp = await REG.compare(season, pending.parsed);
+  res.render('admin/registrations', { title: 'Registrations vs rosters', pending, cmp, regSeasonName: season.name });
+});
+
+router.post('/import/registrations/teams', async (req, res) => {
+  const pending = pendingRegs(req);
+  const season = pending && regSeason(req, res);
+  if (!season) return pending ? undefined : res.redirect('/admin/import');
+  const choices = {};
+  for (const l of pending.parsed.labels) {
+    if (l.freeAgent) continue;
+    const k = `${l.division}|${l.label}`;
+    const v = req.body[`team_${Buffer.from(k).toString('hex')}`];
+    if (v !== undefined) choices[k] = Number(v) || 0;
+  }
+  await REG.saveTeamChoices(season, choices, req.user.id);
+  req.flash('success', 'Team matches saved. Later uploads for this season use them too.');
+  res.redirect('/admin/import/registrations#changes');
+});
+
+router.post('/import/registrations/apply', async (req, res) => {
+  const pending = pendingRegs(req);
+  if (!pending) {
+    req.flash('error', 'That upload expired. Please upload the file again.');
+    return res.redirect('/admin/import');
+  }
+  const season = regSeason(req, res);
+  if (!season) return;
+  const done = await REG.apply(season, pending.parsed, [].concat(req.body.change || []).map(String), req.user.id);
+  const parts = [
+    done.created && `${done.created} new player${done.created === 1 ? '' : 's'} created`,
+    done.added && `${done.added} roster spot${done.added === 1 ? '' : 's'} added`,
+    done.goalies && `${done.goalies} goalie${done.goalies === 1 ? '' : 's'} marked`,
+    done.skaters && `${done.skaters} goalie mark${done.skaters === 1 ? '' : 's'} cleared`,
+    done.removed && `${done.removed} unregistered player${done.removed === 1 ? '' : 's'} taken off their team`,
+    done.confirmed && `${done.confirmed} carried-over player${done.confirmed === 1 ? '' : 's'} confirmed on their roster`,
+  ].filter(Boolean);
+  req.flash('success', parts.length ? `${season.name}: ${parts.join(', ')}. Ratings are unchanged.` : 'Nothing was selected, so nothing changed.');
+  res.redirect('/admin/import/registrations');
+});
+
+router.post('/import/registrations/cancel', (req, res) => {
+  delete req.session.seRegs;
+  req.flash('info', 'Registration report closed.');
+  res.redirect('/admin/import');
+});
+
 router.post('/import/sportsengine', upload.single('file'), verifyCsrf, async (req, res) => {
   if (!req.file) {
     req.flash('error', 'Choose the SportsEngine .xls export to upload.');

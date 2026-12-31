@@ -17,7 +17,7 @@ function csrfValid(req) {
 }
 
 // Routes that accept multipart uploads; they call `verifyCsrf` after multer parses the body.
-const MULTIPART_ROUTES = [/^\/admin\/import$/, /^\/admin\/import\/sportsengine$/, /^\/admin\/paper\/forms\/\d+\/enter$/];
+const MULTIPART_ROUTES = [/^\/admin\/import$/, /^\/admin\/import\/sportsengine$/, /^\/admin\/import\/registrations$/, /^\/admin\/paper\/forms\/\d+\/enter$/];
 
 // Public pages that anyone can browse without signing in. They have no forms, so they don't start a
 // session (which would store a row for every anonymous visitor and bot).

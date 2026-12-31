@@ -549,8 +549,9 @@ router.post('/teams/:id', async (req, res) => {
     return res.redirect(back);
   }
   await db.query('UPDATE teams SET name = $1, division = $2, updated_at = now() WHERE id = $3', [name, division, team.id]);
+  if (name !== team.name) await require('../lib/registrations').rememberRename(db, team, name, req.user.id);
   const moved = (team.division || null) !== division;
-  await audit(req.user.id, moved ? 'team_moved' : 'team_updated', 'team', team.id, { name, division, from_division: team.division || null });
+  await audit(req.user.id, moved ? 'team_moved' : 'team_updated', 'team', team.id, { name, division, from_division: team.division || null, from_name: team.name });
   req.flash('success', moved ? `${name} moved from ${team.division || 'No league'} to ${division || 'No league'}. Its players came with it.` : `Team "${name}" saved.`);
   res.redirect(back);
 });
